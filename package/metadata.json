@@ -1,0 +1,15 @@
+{
+  "KPackageStructure": "KWin/Script",
+  "KPlugin": {
+    "Id": "halfsnap",
+    "Name": "Half Snap",
+    "Name[ja]": "半分寄せ",
+    "Description": "Keyboard snapping: full, half, half of the half…",
+    "Description[ja]": "キーで 全画面 → 半分 → さらに半分 に寄せる",
+    "Authors": [{ "Name": "nagata1634" }],
+    "License": "MIT",
+    "Version": "0.1"
+  },
+  "X-Plasma-API": "javascript",
+  "X-Plasma-MainScript": "code/main.js"
+}

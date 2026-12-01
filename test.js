@@ -1,0 +1,26 @@
+const fs=require('fs'),assert=require('assert');
+const keys={};let active,reserve='';global.readConfig=()=>reserve;const mk=(n,x,y,w,h)=>({name:n,geometry:{x,y,width:w,height:h}});
+const A=mk('DP-7',0,702,1969,1108),B=mk('DP-8',1969,0,1108,1969);const areas={'DP-7':{x:0,y:730,width:1969,height:1024},'DP-8':{x:1969,y:27,width:1108,height:1896}};
+const win=(o={})=>{let g={x:200,y:800,width:700,height:500};const w={internalId:'i'+Math.random(),normalWindow:true,fullScreen:false,minimized:false,resizeable:true,moveable:true,maximizeMode:0,tile:null,minSize:{width:100,height:100},get frameGeometry(){return g},set frameGeometry(v){g={...v}},get output(){return g.x>=1969?B:A},setMaximize(){this.maximizeMode=0},...{}};return Object.assign(w,o)};
+global.KWin={MaximizeArea:2};global.workspace={get activeWindow(){return active},currentDesktop:{},screens:[A,B],clientArea:(k,o)=>areas[o.name],windowRemoved:{connect(){}}};global.registerShortcut=(n,t,k,f)=>keys[k]=f;
+
+global.workspace.sendClientToScreen=(w,o)=>{w.frameGeometry={x:o.geometry.x+50,y:o.geometry.y+50,width:700,height:500}};
+(0,eval)(fs.readFileSync(__dirname+'/package/contents/code/main.js','utf8'));
+const go=s=>s.split(' ').forEach(k=>keys['Meta+'+k]()),G=()=>active.frameGeometry,sum=r=>r.x+r.width;
+const full=n=>areas[n];
+active=win();go('Up');assert.deepEqual(G(),full('DP-7'));go('Down');const dn={...G()};assert.equal(dn.y+dn.height,1754);go('Left');assert.equal(G().x,0);assert.equal(G().height,dn.height);go('Shift+Right');assert.equal(sum(G()),1969);
+go('Shift+Backspace');assert.deepEqual(G(),dn);go('Shift+Backspace');assert.deepEqual(G(),full('DP-7'));go('Shift+Backspace');assert.deepEqual(G(),{x:200,y:800,width:700,height:500});
+active=win();go('Left Shift+Right Shift+Right');assert.equal(active.output,B);assert.equal(G().x,1969);go('Shift+Left');assert.equal(active.output,A);assert.equal(sum(G()),1969);
+active=win();go('Shift+Right');assert.equal(active.output,B); // 自由な窓は隣の画面へ
+active=win();go('Left');active.frameGeometry={x:50,y:760,width:985,height:900};go('Right');assert.equal(sum(G()),1969);
+active=win({fullScreen:true});go('Up');assert.equal(G().x,200);
+active=win({minSize:{width:934,height:372}});go('Left');const l={...G()};go('Left');assert.deepEqual(G(),l);
+active=win({maximizeMode:3});active.frameGeometry=areas['DP-7'];go('Down');assert.equal(G().y+G().height,1754);
+active=null;go('Up');
+// 駒と同じマスの線に乗る・隙間なし・重なりなし（いろいろな画面）
+let bad=0,checks=0;const sizes=[[1280,636],[1920,996],[1107,1885],[1969,1023],[2560,1356],[3840,2076],[2160,3756],[7680,4236],[1440,2476]];
+for(const rsv of['','X=R2','X=L1B1'])for(const [w,h] of sizes){reserve=rsv;const a={x:7,y:27,width:w,height:h},L=linesOf(a,'X'),tot=(L.x[L.x.length-1]-L.x[0])*(L.y[L.y.length-1]-L.y[0]);
+ const rec=p=>{const r=rectOf(p,a,'X');checks++;if(!L.x.includes(r.x)||!L.x.includes(r.x+r.width)||!L.y.includes(r.y)||!L.y.includes(r.y+r.height))bad++;if(p.length<4)for(const [f,s] of[['L','R'],['U','D']]){const A=rectOf([...p,f],a,'X'),C=rectOf([...p,s],a,'X');if(!A||!C){if(A||C)bad++;continue}if(A.width*A.height+C.width*C.height!==r.width*r.height)bad++;rec([...p,f]);rec([...p,s])}};rec([]);
+ const f=rectOf([],a,'X');if(f.width*f.height!==tot)bad++}
+assert.equal(bad,0);reserve='DP-8=R2';const b=rectOf([],areas['DP-8'],'DP-8');assert.ok(sum(b)<=3077-2*112&&b.x===1969);reserve='へんな設定';assert.deepEqual(rectOf([],areas['DP-8'],'DP-8'),areas['DP-8']);
+const g=grid(areas['DP-8']);console.log('全部合格 検査',checks,'/ DP-8',g.cell,g.cols+'x'+g.rows);
