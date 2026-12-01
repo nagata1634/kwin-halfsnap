@@ -3,8 +3,10 @@
 // 手で動かした・大きさを変えた窓は、自由な窓として扱う（覚えた場所は捨てる）。
 var AXIS = { L: "x", R: "x", U: "y", D: "y" };
 var LOW = { x: "L", y: "U" }, HIGH = { x: "R", y: "D" };
-var MAX_DEPTH = 4, MIN_W = 240, MIN_H = 140, SLACK = 4;
+var MIN_COLS = 2, MIN_ROWS = 1, MIN_W = 224, MIN_H = 112, SLACK = 4; // 一番小さいのはウィジェットの最小（2×1 マス）
 var SETTLE = 500; // 窓が頼んだ大きさに落ち着くのを待つ時間（ミリ秒）
+var restUntil = 0;
+var carried = {}; // マウスで運んだ窓（次の矢印で、運んだ先の空きに収める）
 var snapped = {}; // internalId → { path, placed: 置いた後の実際の形, free: 寄せる前の形, settling: 落ち着くのを待っている }
 
 /** 駒のために空ける列・行。設定は「DP-8=R2, DP-7=B1」（L・R＝列、T・B＝行） */
@@ -98,15 +100,33 @@ function bigEnough(w, r) {
 }
 
 function press(d) {
+    if (Date.now() < restUntil) return;
     var w = workspace.activeWindow;
     if (!usable(w)) return;
     var s = current(w), box = workspace.clientArea(KWin.MaximizeArea, w.output, workspace.currentDesktop);
+    var wasCarried = carried[idOf(w)];
+    delete carried[idOf(w)];
+    if (!s && wasCarried && fitCarried(w)) return;
     // 最大化してある窓も「全画面」から始める
     if (!s && near(box, w.frameGeometry)) s = { path: [], free: w.maximizeMode ? null : copy(w.frameGeometry) };
     if (!s || s.filled) return place(w, d === "U" ? [] : [d], s ? s.free : copy(w.frameGeometry));
     var next = s.path.concat(d);
-    if (next.length > MAX_DEPTH || !bigEnough(w, rectOf(next, box, w.output.name))) return;
+    if (!fitsGrid(next, box, w.output.name)) return putAway(w, s);
+    if (!bigEnough(w, rectOf(next, box, w.output.name))) return; // アプリがそれ以上縮まない
     place(w, next, s.free);
+}
+/** 割った先がウィジェットの最小（2×1 マス）以上か */
+function fitsGrid(path, box, name) {
+    var r = rectOf(path, box, name), g = grid(area(box));
+    return !!r && (!g || (r.width >= g.cell * MIN_COLS - 1 && r.height >= g.cell * MIN_ROWS - 1));
+}
+/** これ以上小さくできないので最小化する。ほかに見えている窓があるときだけ */
+function putAway(w, s) {
+    if (!w.minimizable || LINK_SKIP.test(String(w.resourceClass || "") + " " + String(w.resourceName || ""))) return;
+    var others = workspace.stackingOrder.some(function (o) { return idOf(o) !== idOf(w) && shownOn(o, w.output); });
+    if (!others) return;
+    w.minimized = true;
+    restUntil = Date.now() + 800; // 押し続けた勢いで、次の窓まで動かさない
 }
 /** 1 段戻す。全画面からは、寄せる前の形へ */
 function back() {
@@ -153,13 +173,16 @@ function screenTowards(from, d) {
     return best;
 }
 
-/** 手でつかんだ・別の操作で動かした窓は、落ち着く前でも自由な窓に戻す */
+/** 手でつかんだ窓は、落ち着く前でも自由な窓に戻す。運び終わった窓は覚えておく */
 function watchHand(w) {
-    if (w && w.normalWindow) w.interactiveMoveResizeStarted.connect(function () { delete snapped[idOf(w)]; });
+    if (!w || !w.normalWindow) return;
+    var moving = false;
+    w.interactiveMoveResizeStarted.connect(function () { moving = w.move; delete snapped[idOf(w)]; });
+    w.interactiveMoveResizeFinished.connect(function () { if (moving) carried[idOf(w)] = true; });
 }
 workspace.windowList().forEach(watchHand);
 workspace.windowAdded.connect(watchHand);
-workspace.windowRemoved.connect(function (w) { delete snapped[idOf(w)]; });
+workspace.windowRemoved.connect(function (w) { delete snapped[idOf(w)]; delete carried[idOf(w)]; });
 [["Up", "U", "上"], ["Down", "D", "下"], ["Left", "L", "左"], ["Right", "R", "右"]].forEach(function (k) {
     registerShortcut("Half Snap " + k[0], "半分寄せ: " + k[2] + "の半分へ（自由な窓の上は全画面）", "Meta+" + k[0], function () { press(k[1]); });
     registerShortcut("Half Snap Move " + k[0], "半分寄せ: 同じ大きさのまま" + k[2] + "へ", "Meta+Shift+" + k[0], function () { move(k[1]); });

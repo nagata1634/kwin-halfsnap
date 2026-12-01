@@ -26,8 +26,13 @@ drag(b,[[0,300,1108,900]],{move:true});assert.deepEqual(G(o),[0,27,1108,473]);
 for(const x of[{resourceClass:'zoom'},{resourceName:'Zoom Workplace'},{fullScreen:true},{minimized:true},{desktops:[{}]},{maximizeMode:3},{resizeable:false},{output:{name:'T'}}]){reset();o=W(0,27,1108,473,x);b=W(0,500,1108,900);drag(b,[[0,300,1108,1100]]);assert.deepEqual(G(o),[0,27,1108,473],JSON.stringify(Object.keys(x)))}
 reset();o=W(0,27,1108,473);b=W(0,500,1108,900,{resourceClass:'us.zoom.Zoom'});drag(b,[[0,300,1108,1100]]);assert.deepEqual(G(o),[0,27,1108,473]);
 reset();o=W(0,27,1108,460);b=W(0,500,1108,900);drag(b,[[0,300,1108,1100]]);assert.deepEqual(G(o),[0,27,1108,460]);
-// 1 枚だけ: 一番長く共有する窓。同じなら手前
-reset();let p=W(0,27,400,473),q=W(400,27,708,473);b=W(0,500,1108,900);drag(b,[[0,400,1108,1000]]);assert.deepEqual([G(p),G(q)],[[0,27,400,473],[400,27,708,373]]);
+// 同じ境目を共有する窓は全部（向かいも、同じ側の隣も）。後ろに隠れた窓は動かない
+reset();let p=W(0,27,400,473),q=W(400,27,708,473);b=W(0,500,1108,900);drag(b,[[0,400,1108,1000]]);assert.deepEqual([G(p),G(q)],[[0,27,400,373],[400,27,708,373]]);
+drag(p,[[0,27,400,300]]);assert.deepEqual([G(p),G(q),G(b)],[[0,27,400,300],[400,27,708,300],[0,327,1108,1073]]); // 片方の下端を動かすと、下の窓も隣も
+drag(q,[[300,27,808,300]]);assert.deepEqual([G(p),G(b)],[[0,27,300,300],[0,327,1108,1073]]); // 左右の境目は 2 枚だけ
+q.minSize={width:0,height:200};drag(b,[[0,100,1108,1300]]);assert.deepEqual([G(p)[3],G(q)[3],G(b)],[200,200,[0,227,1108,1173]]); // 片方の最小で、境目が戻って揃う
+drag(b,[[0,60,1108,1340]]);assert.deepEqual([p.minimized,q.minimized,G(b)],[true,true,[0,27,1108,1373]]);
+reset();p=W(0,27,400,473);q=W(400,27,708,473);b=W(0,500,400,900);const b2=W(400,500,708,900);drag(b,[[0,400,400,1000]]);assert.deepEqual([G(p),G(q),G(b2)],[[0,27,400,373],[400,27,708,473],[400,500,708,900]]); // 十字に並ぶときは、その列だけ
 reset();p=W(0,27,1108,473);q=W(0,27,1108,473);b=W(0,500,1108,900);drag(b,[[0,400,1108,1000]]);assert.deepEqual([G(p)[3],G(q)[3]],[473,373]);
 // 左右、角（2 辺）、帯
 reset();p=W(0,27,500,800);q=W(500,27,608,800);drag(q,[[300,27,808,800]]);assert.deepEqual(G(p),[0,27,300,800]);drag(p,[[0,27,700,800]]);assert.deepEqual(G(q),[700,27,408,800]);
@@ -44,4 +49,8 @@ fit();assert.deepEqual(G(me),[600,200,508,500]);timers=[];
 workspace.cursorPos={x:100,y:300};fit();assert.deepEqual(G(me),[600,200,508,500]); // マウスの下が空きでなければ一番広い空き
 reset();const alone=W(50,50,400,300);workspace.activeWindow=alone;fit();assert.deepEqual(G(alone),[0,0,1108,1800]);
 reset();W(0,0,1108,1800);const full=W(50,50,400,300);workspace.activeWindow=full;fit();assert.deepEqual(G(full),[50,50,400,300]); // 空きが無ければ動かない
+// マウスで運んだ直後の最初の矢印は、運んだ先の空きに収める。2 回目は普通
+reset();o=W(0,0,600,700);b=W(0,700,1108,1100);const cm=W(620,50,300,300,{move:false});workspace.activeWindow=cm;workspace.cursorPos={x:700,y:60};
+cm.move=true;cm.interactiveMoveResizeStarted.emit();cm.interactiveMoveResizeFinished.emit();cm.move=false;press('L');assert.deepEqual(G(cm),[600,0,508,700]);press('D');assert.ok(G(cm)[1]>700&&G(cm)[2]===1108);
+cm.frameGeometry={x:620,y:50,width:300,height:300};timers.forEach(t=>t.timeout.emit());timers=[];cm.frameGeometry={x:621,y:90,width:300,height:300};press('L');assert.equal(G(cm)[0],0); // 運んでいなければ普通の半分
 console.log('連動も合格');

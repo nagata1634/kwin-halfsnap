@@ -1,6 +1,6 @@
 // 境目の連動: 端がぴったり付いた窓の片方の大きさを変えると、もう片方も合わせて変わる。
 // 帯（タブの列）だけの大きさまで縮めて離すと、相手を最小化して、その分まで広がる。
-// 相手は 1 枚だけ（境目を一番長く共有する窓。同じ長さなら手前）。移動では連動しない。
+// 同じ境目を共有する窓は全部いっしょに動く（向かいの窓も、同じ側の隣の窓も）。後ろに隠れた窓と移動では連動しない。
 var LINK_BAR = 44;      // タブの列の高さ（論理の大きさ）
 var LINK_BAR_W = 120;   // 左右に並べたときの、帯とみなす幅
 var LINK_TOUCH = 6;     // 付いているとみなす差
@@ -11,7 +11,8 @@ var EDGES = {
     left: { axis: "x", size: "width", side: "low" }, right: { axis: "x", size: "width", side: "high" }
 };
 var reopened = {};
-var linking = {}; // internalId → { start, pairs: 辺 → 相手, run }
+var linking = {}; // internalId → { start, groups: 辺 → 一緒に動く窓 [{ window, start, edge: その窓の動く辺 }] }
+var OPPOSITE = { top: "bottom", bottom: "top", left: "right", right: "left" };
 
 function edgeAt(g, e) { var k = EDGES[e]; return k.side === "low" ? g[k.axis] : g[k.axis] + g[k.size]; }
 function linkable(w) {
@@ -22,67 +23,89 @@ function together(a, b) {
     return a.output && b.output && a.output.name === b.output.name && (b.desktops.length === 0 || b.desktops.indexOf(workspace.currentDesktop) >= 0)
         && (!b.activities || b.activities.length === 0 || b.activities.indexOf(workspace.currentActivity) >= 0);
 }
-/** w の辺 e に付いている相手。無ければ null */
-function partnerOf(w, start, e) {
-    var k = EDGES[e], other = k.axis === "x" ? ["y", "height"] : ["x", "width"], best = null, bestLen = 0;
-    workspace.stackingOrder.forEach(function (o) { // 奥から手前へ
-        if (idOf(o) === idOf(w) || !linkable(o) || !o.minimizable || !together(w, o)) return;
-        var g = o.frameGeometry, facing = k.side === "low" ? g[k.axis] + g[k.size] : g[k.axis];
-        if (Math.abs(facing - edgeAt(start, e)) > LINK_TOUCH) return;
-        var len = Math.min(start[other[0]] + start[other[1]], g[other[0]] + g[other[1]]) - Math.max(start[other[0]], g[other[0]]);
-        if (len >= 40 && len >= bestLen - 1) { best = o; bestLen = Math.max(len, bestLen); }
+/** 境目を見てよい窓（手前の窓に半分以上隠れていないもの） */
+function linkCandidates(w, start) {
+    var covers = [], out = [];
+    workspace.stackingOrder.slice().reverse().forEach(function (o) {
+        if (!o.normalWindow || o.minimized || !together(w, o)) return;
+        var me = idOf(o) === idOf(w), g = me ? start : copy(o.frameGeometry); // 動かしている窓は、つかむ前の形で見る
+        var shown = visibleArea(g, covers) >= g.width * g.height * FIT_HIDDEN;
+        covers.push(g);
+        if (!me && shown && linkable(o) && o.minimizable) out.push(o);
     });
-    return best && { window: best, start: copy(best.frameGeometry) };
+    return out;
 }
-/** 辺 e が at に来たときの、相手の空き（帯と比べる）と、実際に置く形 */
-function shareOf(p, e, at) {
-    var k = EDGES[e], g = copy(p.start), far = k.side === "low" ? g[k.axis] : g[k.axis] + g[k.size];
-    var room = k.side === "low" ? at - far : far - at;
-    var min = Math.max(k.axis === "y" ? LINK_BAR : LINK_BAR_W, (p.window.minSize || {})[k.size] || 0);
-    var max = (p.window.maxSize || {})[k.size] || 0;
-    var size = Math.max(min, room);
-    if (max >= min) size = Math.min(size, Math.max(max, p.start[k.size]));
-    if (k.side === "high") g[k.axis] = far - size;
+/** w の辺 e と境目を共有する窓を、つながりをたどって全部集める */
+function groupOf(w, start, e) {
+    var k = EDGES[e], oa = k.axis === "x" ? "y" : "x", os = k.axis === "x" ? "height" : "width", line = edgeAt(start, e);
+    var left = linkCandidates(w, start).map(function (o) { return { window: o, start: copy(o.frameGeometry) }; });
+    var group = [], todo = [{ start: start, edge: e }];
+    while (todo.length) {
+        var from = todo.pop(), want = OPPOSITE[from.edge];
+        left = left.filter(function (m) {
+            var len = Math.min(from.start[oa] + from.start[os], m.start[oa] + m.start[os]) - Math.max(from.start[oa], m.start[oa]);
+            if (Math.abs(edgeAt(m.start, want) - line) > LINK_TOUCH || len < 40) return true;
+            m.edge = want;
+            group.push(m);
+            todo.push(m);
+            return false;
+        });
+    }
+    return group;
+}
+function farOf(m) { return edgeAt(m.start, OPPOSITE[m.edge]); }
+function roomOf(m, at) { return EDGES[m.edge].side === "low" ? farOf(m) - at : at - farOf(m); }
+function barOf(m) { return EDGES[m.edge].axis === "y" ? LINK_BAR : LINK_BAR_W; }
+function minOf(m) { return Math.max(barOf(m), (m.window.minSize || {})[EDGES[m.edge].size] || 0); }
+function rectAt(m, at) {
+    var k = EDGES[m.edge], g = copy(m.start), size = Math.max(minOf(m), roomOf(m, at)), max = (m.window.maxSize || {})[k.size] || 0;
+    if (max >= minOf(m)) size = Math.min(size, Math.max(max, m.start[k.size]));
     g[k.size] = size;
-    return { room: room, bar: room <= (k.axis === "y" ? LINK_BAR : LINK_BAR_W), tooSmall: room < min, rect: g };
+    if (k.side === "low") g[k.axis] = farOf(m) - size;
+    return g;
 }
+function alive(m) { return !m.window.deleted && !m.window.minimized; }
 function linkStep(w, now) {
     var l = linking[idOf(w)];
     if (!l) return;
     Object.keys(EDGES).forEach(function (e) {
-        // 動いた辺だけ（触れた辺に限る。一度組んだ相手は離すまで変えない）
-        if (!(e in l.pairs) && Math.abs(edgeAt(now, e) - edgeAt(l.start, e)) > 1) l.pairs[e] = partnerOf(w, l.start, e);
-        var p = l.pairs[e];
-        if (p && !p.window.deleted && !p.window.minimized) p.window.frameGeometry = shareOf(p, e, edgeAt(now, e)).rect;
+        // 動いた辺だけ（一度組んだ相手は離すまで変えない）
+        if (!(e in l.groups) && Math.abs(edgeAt(now, e) - edgeAt(l.start, e)) > 1) l.groups[e] = groupOf(w, l.start, e);
+        (l.groups[e] || []).filter(alive).forEach(function (m) { m.window.frameGeometry = rectAt(m, edgeAt(now, e)); });
     });
 }
 function linkEnd(w) {
     var l = linking[idOf(w)];
     if (!l) return;
     delete linking[idOf(w)];
+    if (w.deleted) return;
     var g = copy(w.frameGeometry), fixed = false; // Esc で取り消したときは元の形なので、相手も元へ戻る
-    Object.keys(l.pairs).forEach(function (e) {
-        var p = l.pairs[e], k = EDGES[e];
-        if (!p || p.window.deleted || p.window.minimized) return;
-        var s = shareOf(p, e, edgeAt(g, e)), to = null;
-        if (s.bar) {
-            p.window.minimized = true;
-            reopened[idOf(p.window)] = p.start; // 開き直したとき、縮める前の大きさに戻す（最小化と同時に戻しても、窓が応じない）
-            to = k.side === "low" ? p.start[k.axis] : p.start[k.axis] + p.start[k.size];
-        } else {
-            p.window.frameGeometry = s.rect;
-            if (s.tooSmall) to = k.side === "low" ? s.rect[k.axis] + s.rect[k.size] : s.rect[k.axis]; // アプリの最小で止まるので、境目まで戻す
-        }
-        if (to === null) return;
+    Object.keys(l.groups).forEach(function (e) {
+        var k = EDGES[e], at = edgeAt(g, e), group = l.groups[e].filter(alive), gone = [], stay = [];
+        group.forEach(function (m) { (roomOf(m, at) <= barOf(m) ? gone : stay).push(m); });
+        gone.forEach(function (m) {
+            m.window.minimized = true;
+            reopened[idOf(m.window)] = m.start; // 開き直したとき、縮める前の大きさに戻す（最小化と同時に戻しても、窓が応じない）
+        });
+        // 向かいが全部最小化したら、その分まで広がる（手前で止まる方に合わせる）
+        var facing = function (m) { return m.edge !== e; }, to = at;
+        var goneFacing = gone.filter(facing);
+        if (goneFacing.length && !stay.some(facing)) to = goneFacing.map(farOf).reduce(function (p, q) { return k.side === "low" ? Math.max(p, q) : Math.min(p, q); });
+        // 残る窓の最小で止まる所まで、境目を戻す
+        stay.forEach(function (m) {
+            if (EDGES[m.edge].side === "low") to = Math.min(to, farOf(m) - minOf(m)); else to = Math.max(to, farOf(m) + minOf(m));
+        });
+        stay.forEach(function (m) { m.window.frameGeometry = rectAt(m, to); });
+        if (Math.abs(to - at) < 1) return;
         fixed = true;
         if (k.side === "low") { g[k.size] += g[k.axis] - to; g[k.axis] = to; } else g[k.size] = to - g[k.axis];
     });
-    if (fixed && !w.deleted) w.frameGeometry = g;
+    if (fixed) w.frameGeometry = g;
 }
 function linkWatch(w) {
     if (!w || !w.normalWindow) return;
     w.interactiveMoveResizeStarted.connect(function () {
-        if (w.resize && linkable(w)) linking[idOf(w)] = { start: copy(w.frameGeometry), pairs: {} };
+        if (w.resize && linkable(w)) linking[idOf(w)] = { start: copy(w.frameGeometry), groups: {} };
         else delete linking[idOf(w)];
     });
     w.minimizedChanged.connect(function () {

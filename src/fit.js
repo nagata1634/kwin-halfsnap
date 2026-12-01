@@ -41,33 +41,47 @@ function emptyRects(box, obstacles, minW, minH) {
         return !out.some(function (o) { return o !== r && o.width * o.height > r.width * r.height && Math.abs(overlapArea(o, r) - r.width * r.height) < 1; });
     });
 }
-function fit() {
-    var w = workspace.activeWindow;
-    if (!usable(w)) return;
-    var p = workspace.cursorPos, screen = w.output;
+/** w を、点 p のある画面の空きに収める。needUnder なら、点が空きの上にあって、ほかの窓で囲まれているときだけ。収めたら true */
+function fitAt(w, p, needUnder) {
+    var screen = w.output;
     workspace.screens.forEach(function (o) {
         var g = o.geometry;
         if (p.x >= g.x && p.x < g.x + g.width && p.y >= g.y && p.y < g.y + g.height) screen = o;
     });
     var box = area(workspace.clientArea(KWin.MaximizeArea, screen, workspace.currentDesktop)), covers = [], obstacles = [];
     workspace.stackingOrder.slice().reverse().forEach(function (o) { // 手前から奥へ
-        if (idOf(o) === idOf(w) || !o.normalWindow || o.minimized || !o.output || o.output.name !== screen.name) return;
-        if (o.desktops.length && o.desktops.indexOf(workspace.currentDesktop) < 0) return;
-        if (o.activities && o.activities.length && o.activities.indexOf(workspace.currentActivity) < 0) return;
+        if (idOf(o) === idOf(w) || !shownOn(o, screen)) return;
         var g = copy(o.frameGeometry), shown = visibleArea(g, covers);
         covers.push(g);
-        if (shown >= g.width * g.height * FIT_HIDDEN && !(o.keepBelow)) obstacles.push(g);
+        if (shown >= g.width * g.height * FIT_HIDDEN && !o.keepBelow) obstacles.push(g);
     });
+    if (needUnder && !obstacles.length) return false;
     var m = w.minSize || { width: 0, height: 0 };
     var list = emptyRects(box, obstacles, Math.max(MIN_W, m.width), Math.max(MIN_H, m.height));
-    if (!list.length) return;
     var size = function (r) { return r.width * r.height; };
     var under = list.filter(function (r) { return p.x >= r.x && p.x < r.x + r.width && p.y >= r.y && p.y < r.y + r.height; });
+    if (!list.length || (needUnder && !under.length)) return false;
     var best = (under.length ? under : list).sort(function (a, b) { return size(b) - size(a); })[0];
     if (w.maximizeMode) w.setMaximize(false, false);
     if (w.tile) w.tile = null;
     var s = current(w), free = s ? s.free : copy(w.frameGeometry);
     w.frameGeometry = best;
     remember(w, { path: [], placed: best, free: free, filled: true });
+    return true;
+}
+function shownOn(o, screen) {
+    return o.normalWindow && !o.minimized && o.output && o.output.name === screen.name
+        && (!o.desktops.length || o.desktops.indexOf(workspace.currentDesktop) >= 0)
+        && (!o.activities || !o.activities.length || o.activities.indexOf(workspace.currentActivity) >= 0);
+}
+function fit() {
+    var w = workspace.activeWindow;
+    if (usable(w)) fitAt(w, workspace.cursorPos, false);
+}
+/** マウスで運んだ直後の最初の矢印: 運んだ先の空きに収める */
+function fitCarried(w) {
+    var g = w.frameGeometry, p = workspace.cursorPos;
+    if (!(p.x >= g.x && p.x < g.x + g.width && p.y >= g.y && p.y < g.y + g.height)) p = { x: g.x + g.width / 2, y: g.y + g.height / 2 };
+    return fitAt(w, p, true);
 }
 registerShortcut("Half Snap Fit", "半分寄せ: 空いている所に収める", "Meta+Shift+Return", fit);

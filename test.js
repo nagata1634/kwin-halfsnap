@@ -2,7 +2,7 @@ const fs=require('fs'),assert=require('assert');
 const keys={};let active,reserve='';global.readConfig=()=>reserve;const mk=(n,x,y,w,h)=>({name:n,geometry:{x,y,width:w,height:h}});
 const A=mk('DP-7',0,702,1969,1108),B=mk('DP-8',1969,0,1108,1969);const areas={'DP-7':{x:0,y:730,width:1969,height:1024},'DP-8':{x:1969,y:27,width:1108,height:1896}};
 const win=(o={})=>{let g={x:200,y:800,width:700,height:500};const w={internalId:'i'+Math.random(),normalWindow:true,fullScreen:false,minimized:false,resizeable:true,moveable:true,maximizeMode:0,tile:null,minSize:{width:100,height:100},get frameGeometry(){return g},set frameGeometry(v){g={...v}},get output(){return g.x>=1969?B:A},setMaximize(){this.maximizeMode=0},...{}};return Object.assign(w,o)};
-global.KWin={MaximizeArea:2};global.QTimer=function(){this.timeout={connect:f=>this.f=f};this.start=()=>this.f()};const nosig={connect(){}};global.workspace={windowList:()=>[],windowAdded:nosig,get activeWindow(){return active},currentDesktop:{},screens:[A,B],clientArea:(k,o)=>areas[o.name],windowRemoved:{connect(){}}};global.registerShortcut=(n,t,k,f)=>keys[k]=f;
+global.KWin={MaximizeArea:2};global.QTimer=function(){this.timeout={connect:f=>this.f=f};this.start=()=>this.f()};const nosig={connect(){}};global.workspace={stackingOrder:[],windowList:()=>[],windowAdded:nosig,get activeWindow(){return active},currentDesktop:{},screens:[A,B],clientArea:(k,o)=>areas[o.name],windowRemoved:{connect(){}}};global.registerShortcut=(n,t,k,f)=>keys[k]=f;
 
 global.workspace.sendClientToScreen=(w,o)=>{w.frameGeometry={x:o.geometry.x+50,y:o.geometry.y+50,width:700,height:500}};
 (0,eval)(fs.readFileSync(__dirname+'/package/contents/code/main.js','utf8'));
@@ -16,6 +16,9 @@ active=win();go('Left');active.frameGeometry={x:50,y:760,width:985,height:900};g
 active=win({fullScreen:true});go('Up');assert.equal(G().x,200);
 active=win({minSize:{width:934,height:372}});go('Left');const l={...G()};go('Left');assert.deepEqual(G(),l);
 active=win({maximizeMode:3});active.frameGeometry=areas['DP-7'];go('Down');assert.equal(G().y+G().height,1754);
+active=win({minimizable:true,desktops:[],activities:[]});active.frameGeometry={x:2100,y:200,width:500,height:500};for(let i=0;i<12;i++)go('Down');assert.equal(active.minimized,false); // ほかに窓が無ければ最小化しない
+const cell=grid(areas['DP-8']).cell;assert.ok(G().height>=cell&&G().height<2*cell,JSON.stringify(G()));const last={...G()};go('Left');assert.ok(G().width>=2*cell);go('Left Left Left');assert.equal(active.minimized,false);assert.ok(G().width>=2*cell-1);
+workspace.stackingOrder=[active,win({desktops:[],activities:[]})];workspace.stackingOrder[1].frameGeometry={x:2100,y:200,width:500,height:500};go('Left');assert.equal(active.minimized,true);active=workspace.stackingOrder[1];const still={...G()};go('Down');assert.deepEqual(G(),still);restUntil=0;go('Down');assert.notDeepEqual(G(),still);workspace.stackingOrder=[];
 active=null;go('Up');
 // 駒と同じマスの線に乗る・隙間なし・重なりなし（いろいろな画面）
 let bad=0,checks=0;const sizes=[[1280,636],[1920,996],[1107,1885],[1969,1023],[2560,1356],[3840,2076],[2160,3756],[7680,4236],[1440,2476]];
