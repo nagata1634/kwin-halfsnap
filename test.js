@@ -5,7 +5,7 @@ const win=(o={})=>{let g={x:200,y:800,width:700,height:500};const w={internalId:
 global.KWin={MaximizeArea:2};global.QTimer=function(){this.timeout={connect:f=>this.f=f};this.start=()=>this.f()};const nosig={connect(){}};global.workspace={stackingOrder:[],windowList:()=>[],windowAdded:nosig,windowActivated:{connect:f=>global.activated=f},get activeWindow(){return active},currentDesktop:{},screens:[A,B],clientArea:(k,o)=>areas[o.name],windowRemoved:{connect(){}}};global.registerShortcut=(n,t,k,f)=>keys[k]=f;
 
 global.workspace.sendClientToScreen=(w,o)=>{w.frameGeometry={x:o.geometry.x+50,y:o.geometry.y+50,width:700,height:500}};
-(0,eval)(fs.readFileSync(__dirname+'/package/contents/code/main.js','utf8'));
+(0,eval)(fs.readFileSync(process.env.TARGET||__dirname+'/package/contents/code/main.js','utf8'));
 const go=s=>s.split(' ').forEach(k=>keys['Meta+'+k]()),G=()=>active.frameGeometry,sum=r=>r.x+r.width;
 const full=n=>areas[n];
 active=win();go('Up');assert.deepEqual(G(),full('DP-7'));go('Down');const dn={...G()};assert.equal(dn.y+dn.height,1754);go('Left');assert.equal(G().x,0);assert.equal(G().height,dn.height);go('Shift+Right');assert.equal(sum(G()),1969);

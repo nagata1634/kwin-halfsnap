@@ -1,0 +1,13 @@
+{
+  "name": "kwin-halfsnap",
+  "private": true,
+  "license": "MIT",
+  "type": "commonjs",
+  "scripts": {
+    "build": "node build.mjs",
+    "build:min": "node build.mjs --min",
+    "check": "node build.mjs --check",
+    "test": "node test.js && node test-link.js"
+  },
+  "devDependencies": { "esbuild": "0.28.0" }
+}

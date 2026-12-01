@@ -1,4 +1,7 @@
-// build.sh が作る。直すのは src/ と koma の core/grid.js
+// Half Snap — SPDX-License-Identifier: MIT
+// 作られたファイル。直すのは src/ と koma の core/grid.js（https://github.com/nagata1634/kwin-halfsnap）
+
+// ======== koma core/grid.js ========
 // SPDX-FileCopyrightText: 2026 nagata1634
 // SPDX-License-Identifier: MIT
 // マス目の計算だけ。画面・窓・ウィジェットのことは知らない。入れ物は {x, y, width, height}。
@@ -50,498 +53,834 @@ function firstFree(g, items, w, h) {
             if (free(g, items, col, row, w, h)) return { col: col, row: row };
     return null;
 }
-// 半分寄せ: ふだんは自由に動かせるまま、キーで 全画面 → 半分 → さらに半分 に寄せる。
-// 場所は「どちらの半分か」の並び（path）で持つ。例 [D, L] ＝ 下半分の左半分。[] ＝ 全画面。
-// 手で動かした・大きさを変えた窓は、自由な窓として扱う（覚えた場所は捨てる）。
-var AXIS = { L: "x", R: "x", U: "y", D: "y" };
-var LOW = { x: "L", y: "U" }, HIGH = { x: "R", y: "D" };
-var MIN_COLS = 2, MIN_ROWS = 1, MIN_W = 224, MIN_H = 112, SLACK = 4; // 一番小さいのはウィジェットの最小（2×1 マス）
-var SETTLE = 500; // 窓が頼んだ大きさに落ち着くのを待つ時間（ミリ秒）
-var restUntil = 0;
-var away = null; // 矢印で最小化したばかりの窓 { window, rect, path, free, by, at }。ほかの窓を選ぶまで、↑ で戻せる
-var usual = {};   // 寄せる前の、ふだんの形（最小化した窓を開き直すとき）
-var reopened = {}; // 開き直したときに戻す形
-var carried = {}; // マウスで運んだ窓（次の矢印で、運んだ先の空きに収める）
-var snapped = {}; // internalId → { path, placed: 置いた後の実際の形, free: 寄せる前の形, settling: 落ち着くのを待っている }
+
+// ======== src/10-settings.js ========
+// 設定と、動きを決める数字。
+
+var MIN_COLS = 2; // 一番小さい窓（ウィジェットの最小と同じ 2×1 マス）
+var MIN_ROWS = 1;
+var MIN_WIDTH = 224; // 2×1 マスの、あり得る一番小さい大きさ
+var MIN_HEIGHT = 112;
+var SLACK = 4; // 同じ形とみなす差
+var TOUCH = 6; // 端が付いているとみなす差
+var MIN_SHARED = 40; // 境目を共有しているとみなす長さ
+var TAB_BAR_HEIGHT = 44; // タブの帯だけの高さ（これ以下まで縮めたら最小化）
+var TAB_BAR_WIDTH = 120; // 左右に並べたときの、帯とみなす幅
+var VISIBLE_RATIO = 0.5; // 見えている割合がこれより小さい窓は、無いものとして考える
+var DEFAULT_RATIO = 0.6; // ふだんの大きさが分からない窓の大きさ（画面に対する割合）
+
+var SETTLE_MS = 500; // 窓が頼んだ大きさに落ち着くのを待つ時間
+var RELEASE_MS = 250; // ドラッグを離した後、落ち着くのを待つ時間
+var REST_MS = 800; // 最小化した直後、押し続けた勢いを無視する時間
+var AUTO_FOCUS_MS = 1000; // 最小化した後、KWin が自動で次の窓を選ぶまでの時間
+
+function isOn(name) {
+    return String(readConfig(name, true)) !== "false" && readConfig(name, true) !== "";
+}
+var LINK_ON = isOn("Link"); // 境目の連動
+var GRID_ON = isOn("GridResize"); // 手で変えた端をマス目に揃える
+var SKIP = new RegExp(String(readConfig("LinkSkip", "zoom") || "^$"), "i"); // 連動・最小化をしないアプリ
 
 /** 駒のために空ける列・行。設定は「DP-8=R2, DP-7=B1」（L・R＝列、T・B＝行） */
-function reserveOf(name) {
-    var out = { L: 0, R: 0, T: 0, B: 0 };
-    String(readConfig("Reserve", "") || "").split(",").forEach(function (item) {
-        var m = /^\s*(\S+?)\s*=\s*((?:[LRTB]\d\s*)+)$/.exec(item);
-        if (m && m[1] === name) m[2].replace(/([LRTB])(\d)/g, function (_, k, n) { out[k] = +n; });
+function reserveOf(screenName) {
+    var reserved = { L: 0, R: 0, T: 0, B: 0 };
+    String(readConfig("Reserve", "") || "")
+        .split(",")
+        .forEach(function (item) {
+            var match = /^\s*(\S+?)\s*=\s*((?:[LRTB]\d\s*)+)$/.exec(item);
+            if (!match || match[1] !== screenName) return;
+            match[2].replace(/([LRTB])(\d)/g, function (_, side, count) {
+                reserved[side] = Number(count);
+            });
+        });
+    return reserved;
+}
+
+// ======== src/20-window.js ========
+// 窓について尋ねる小さな関数。
+
+function idOf(win) {
+    return String(win.internalId);
+}
+function copy(rect) {
+    return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+}
+function near(a, b) {
+    return ["x", "y", "width", "height"].every(function (key) {
+        return Math.abs(a[key] - b[key]) <= SLACK;
     });
-    return out;
 }
-/** 使ってよい範囲とマスの線（マス目は koma の core/grid.js）。線は画面の端を必ず含む（余りは端のマスが引き受ける） */
-function linesOf(box, name) {
-    var a = area(box), g = grid(a);
-    if (!g) return { x: [a.x, a.x + a.width], y: [a.y, a.y + a.height] };
-    function axis(from, size, first, n) {
-        var out = [from];
-        for (var i = 1; i < n; i++) out.push(first + i * g.cell);
-        out.push(from + size);
-        return out;
+function contains(rect, point) {
+    return (
+        point.x >= rect.x && point.x < rect.x + rect.width && point.y >= rect.y && point.y < rect.y + rect.height
+    );
+}
+function clamp(value, low, high) {
+    return Math.max(low, Math.min(value, high));
+}
+function minSizeOf(win) {
+    return win.minSize || { width: 0, height: 0 };
+}
+function isSkipped(win) {
+    return SKIP.test(String(win.resourceClass || "") + " " + String(win.resourceName || ""));
+}
+
+/** キーで動かしてよい窓か */
+function usable(win) {
+    return win && win.normalWindow && !win.fullScreen && !win.minimized && win.resizeable && win.moveable;
+}
+/** いまのデスクトップとアクティビティの窓か */
+function isHere(win) {
+    var onDesktop = !win.desktops.length || win.desktops.indexOf(workspace.currentDesktop) >= 0;
+    var activities = win.activities || [];
+    return onDesktop && (!activities.length || activities.indexOf(workspace.currentActivity) >= 0);
+}
+/** その画面に出ている窓か */
+function shownOn(win, screen) {
+    return win.normalWindow && !win.minimized && win.output && win.output.name === screen.name && isHere(win);
+}
+/** ほかの窓の相手として数えてよいか（後ろに敷いた窓・隠した窓は数えない） */
+function isOrdinary(win) {
+    return !win.keepBelow && !win.skipTaskbar;
+}
+/** 窓を置いてよい広さ（パネルを除く） */
+function workAreaOf(screen) {
+    return workspace.clientArea(KWin.MaximizeArea, screen, workspace.currentDesktop);
+}
+function screenAt(point, fallback) {
+    var found = fallback;
+    workspace.screens.forEach(function (screen) {
+        if (contains(screen.geometry, point)) found = screen;
+    });
+    return found;
+}
+function runLater(ms, action) {
+    var timer = new QTimer();
+    timer.interval = ms;
+    timer.singleShot = true;
+    timer.timeout.connect(action);
+    timer.start();
+    return timer;
+}
+
+// ======== src/30-path.js ========
+// 場所は「どちらの半分か」の並び（path）で表す。例 [D, L] ＝ 下半分の左半分。[] ＝ 全画面。
+
+var AXIS = { L: "x", R: "x", U: "y", D: "y" };
+var LOW = { x: "L", y: "U" };
+var HIGH = { x: "R", y: "D" };
+var SIZE = { x: "width", y: "height" };
+
+/** マスの線。画面の端を必ず含む（余りは端のマスが引き受ける） */
+function linesOf(box, screenName) {
+    var whole = area(box);
+    var cells = grid(whole);
+    if (!cells) return { x: [whole.x, whole.x + whole.width], y: [whole.y, whole.y + whole.height] };
+
+    function axisLines(from, size, first, count) {
+        var lines = [from];
+        for (var i = 1; i < count; i++) lines.push(first + i * cells.cell);
+        lines.push(from + size);
+        return lines;
     }
-    var r = reserveOf(name), x = axis(a.x, a.width, g.x, g.cols), y = axis(a.y, a.height, g.y, g.rows);
-    function cut(list, low, high) { return low + high <= list.length - 3 ? list.slice(low, list.length - high) : list; }
-    return { x: cut(x, r.L, r.R), y: cut(y, r.T, r.B) };
+    function withoutReserved(lines, low, high) {
+        return low + high <= lines.length - 3 ? lines.slice(low, lines.length - high) : lines;
+    }
+    var reserved = reserveOf(screenName);
+    return {
+        x: withoutReserved(axisLines(whole.x, whole.width, cells.x, cells.cols), reserved.L, reserved.R),
+        y: withoutReserved(axisLines(whole.y, whole.height, cells.y, cells.rows), reserved.T, reserved.B),
+    };
 }
-/** マスの線で半分に割っていく。1 マスより細かくはしない（割れなければ null） */
-function rectOf(path, a, name) {
-    var l = linesOf(a, name), box = { x: [0, l.x.length - 1], y: [0, l.y.length - 1] };
+
+/** path の四角。1 マスより細かくは割れない（割れなければ null） */
+function rectOf(path, box, screenName) {
+    var lines = linesOf(box, screenName);
+    var range = { x: [0, lines.x.length - 1], y: [0, lines.y.length - 1] };
     for (var i = 0; i < path.length; i++) {
-        var ax = AXIS[path[i]], b = box[ax], n = b[1] - b[0];
-        if (n < 2) return null;
-        var mid = b[0] + Math.ceil(n / 2);
-        box[ax] = path[i] === LOW[ax] ? [b[0], mid] : [mid, b[1]];
+        var axis = AXIS[path[i]];
+        var from = range[axis][0];
+        var to = range[axis][1];
+        if (to - from < 2) return null;
+        var middle = from + Math.ceil((to - from) / 2);
+        range[axis] = path[i] === LOW[axis] ? [from, middle] : [middle, to];
     }
-    var x1 = l.x[box.x[0]], y1 = l.y[box.y[0]];
-    return { x: x1, y: y1, width: l.x[box.x[1]] - x1, height: l.y[box.y[1]] - y1 };
+    var x = lines.x[range.x[0]];
+    var y = lines.y[range.y[0]];
+    return { x: x, y: y, width: lines.x[range.x[1]] - x, height: lines.y[range.y[1]] - y };
+}
+
+/** 割った先がウィジェットの最小（2×1 マス）以上か */
+function fitsGrid(path, box, screenName) {
+    var rect = rectOf(path, box, screenName);
+    var cells = grid(area(box));
+    if (!rect) return false;
+    return !cells || (rect.width >= cells.cell * MIN_COLS - 1 && rect.height >= cells.cell * MIN_ROWS - 1);
 }
 
 /** 同じ大きさのまま 1 つ隣へ。はみ出すなら null（その軸で 2 進の繰り上げ・繰り下げ） */
-function neighbour(path, d) {
-    var ax = AXIS[d], out = path.slice(), low = LOW[ax], high = HIGH[ax], up = d === high;
-    for (var i = out.length - 1; i >= 0; i--) {
-        if (AXIS[out[i]] !== ax) continue;
-        if (out[i] === (up ? low : high)) { out[i] = up ? high : low; return out; }
-        out[i] = up ? low : high;
+function neighbour(path, direction) {
+    var axis = AXIS[direction];
+    var forward = direction === HIGH[axis];
+    var next = path.slice();
+    for (var i = next.length - 1; i >= 0; i--) {
+        if (AXIS[next[i]] !== axis) continue;
+        if (next[i] === (forward ? LOW[axis] : HIGH[axis])) {
+            next[i] = direction;
+            return next;
+        }
+        next[i] = forward ? LOW[axis] : HIGH[axis];
     }
     return null;
 }
 
-function near(a, b) {
-    return Math.abs(a.x - b.x) <= SLACK && Math.abs(a.y - b.y) <= SLACK
-        && Math.abs(a.width - b.width) <= SLACK && Math.abs(a.height - b.height) <= SLACK;
+/** 反対の端に付いていれば、その向きへ伸ばした path。そうでなければ null */
+function grown(path, direction) {
+    for (var i = path.length - 1; i >= 0; i--) {
+        if (AXIS[path[i]] !== AXIS[direction]) continue;
+        if (path[i] === direction) return null;
+        return path.slice(0, i).concat(path.slice(i + 1));
+    }
+    return null;
 }
-function copy(g) { return { x: g.x, y: g.y, width: g.width, height: g.height }; }
-function idOf(w) { return String(w.internalId); }
 
-function usable(w) {
-    return w && w.normalWindow && !w.fullScreen && !w.minimized && w.resizeable && w.moveable;
-}
-function current(w) {
-    var s = snapped[idOf(w)];
-    // 頼んだ直後の frameGeometry はまだ前の形（Wayland では窓が応じてから変わる）。落ち着くまでは比べない
-    return s && (s.settling || near(s.placed, w.frameGeometry)) ? s : null;
-}
-function place(w, path, free, screen) {
-    var box = workspace.clientArea(KWin.MaximizeArea, screen || w.output, workspace.currentDesktop);
-    var r = fitApp(w, rectOf(path, box, (screen || w.output).name), path, box);
-    if (!r) return;
-    if (w.maximizeMode) w.setMaximize(false, false);
-    if (w.tile) w.tile = null;
-    w.frameGeometry = r;
-    if (free) usual[idOf(w)] = free;
-    remember(w, { path: path, placed: r, free: free });
-}
-/** 置いた場所を覚える。落ち着いた後の実際の形（アプリの都合で少しずれる）を、後で手で動かされたかの目安にする */
-function remember(w, s) {
-    var id = idOf(w), t = new QTimer();
-    s.settling = t;
-    snapped[id] = s;
-    t.interval = SETTLE;
-    t.singleShot = true;
-    t.timeout.connect(function () {
-        s.settling = null;
-        if (snapped[id] === s && !w.deleted) s.placed = copy(w.frameGeometry);
-    });
-    t.start();
-}
 /** アプリの最小より小さくしない。寄せた側の端は動かさず、反対側へはみ出させる */
-function fitApp(w, r, path, box) {
-    if (!r) return null;
-    var m = w.minSize || { width: 0, height: 0 }, out = copy(r);
-    [["x", "width"], ["y", "height"]].forEach(function (k) {
-        var need = Math.min(m[k[1]] || 0, box[k[1]]);
-        if (out[k[1]] >= need) return;
-        var last = path.filter(function (p) { return AXIS[p] === k[0]; }).pop();
-        if (last === HIGH[k[0]]) out[k[0]] -= need - out[k[1]];
-        out[k[1]] = need;
-        out[k[0]] = Math.max(box[k[0]], Math.min(out[k[0]], box[k[0]] + box[k[1]] - need));
+function fitApp(win, rect, path, box) {
+    if (!rect) return null;
+    var out = copy(rect);
+    ["x", "y"].forEach(function (axis) {
+        var size = SIZE[axis];
+        var need = Math.min(minSizeOf(win)[size] || 0, box[size]);
+        if (out[size] >= need) return;
+        var lastHalf = path.filter(function (half) { return AXIS[half] === axis; }).pop();
+        if (lastHalf === HIGH[axis]) out[axis] -= need - out[size];
+        out[size] = need;
+        out[axis] = clamp(out[axis], box[axis], box[axis] + box[size] - need);
     });
     return out;
 }
 
-function press(d) {
-    if (away && d === "U" && comeBack()) return;
+// ======== src/40-place.js ========
+// 窓を置き、置いた場所を覚える。手で動かした・大きさを変えた窓は、自由な窓として扱う。
+
+var snapped = {}; // 窓 → { path, placed: 置いた形, free: 寄せる前の形, filled: 空きに収めた, settling: 落ち着き待ち }
+var usual = {}; // 窓 → 寄せる前の、ふだんの形
+var reopened = {}; // 窓 → 最小化から開き直したときに戻す形
+var carried = {}; // 窓 → マウスで運んだばかり（次の矢印で、運んだ先の空きに収める）
+
+/** 寄せてある窓なら、その記録。自由な窓なら null */
+function current(win) {
+    var state = snapped[idOf(win)];
+    // 頼んだ直後の frameGeometry はまだ前の形（Wayland では窓が応じてから変わる）。落ち着くまでは比べない
+    return state && (state.settling || near(state.placed, win.frameGeometry)) ? state : null;
+}
+
+/** 覚える。落ち着いた後の実際の形（アプリの都合で少しずれる）を、後で手で動かされたかの目安にする */
+function remember(win, state) {
+    var id = idOf(win);
+    snapped[id] = state;
+    state.settling = true;
+    state.timer = runLater(SETTLE_MS, function () {
+        state.settling = false;
+        if (snapped[id] === state && !win.deleted) state.placed = copy(win.frameGeometry);
+    });
+}
+
+function moveTo(win, rect, free) {
+    if (win.maximizeMode) win.setMaximize(false, false);
+    if (win.tile) win.tile = null;
+    win.frameGeometry = rect;
+    if (free) usual[idOf(win)] = free;
+}
+
+function place(win, path, free, screen) {
+    var target = screen || win.output;
+    var box = workAreaOf(target);
+    var rect = fitApp(win, rectOf(path, box, target.name), path, box);
+    if (!rect) return;
+    moveTo(win, rect, free);
+    remember(win, { path: path, placed: rect, free: free });
+}
+
+/** マス目ではない、ふだんの形。分からなければ画面の 6 割（アプリの最小より小さくしない） */
+function usualRect(win) {
+    var box = area(workAreaOf(win.output));
+    var known = usual[idOf(win)];
+    if (known && known.width >= box.width - SLACK && known.height >= box.height - SLACK) known = null; // 全画面は数えない
+    var out = {};
+    ["x", "y"].forEach(function (axis) {
+        var size = SIZE[axis];
+        var wanted = known ? known[size] : box[size] * DEFAULT_RATIO;
+        out[size] = Math.min(box[size], Math.max(minSizeOf(win)[size], wanted));
+        var start = known ? known[axis] : box[axis] + (box[size] - out[size]) / 2;
+        out[axis] = clamp(start, box[axis], box[axis] + box[size] - out[size]);
+    });
+    return { x: out.x, y: out.y, width: out.width, height: out.height };
+}
+
+function forget(win) {
+    [snapped, usual, reopened, carried].forEach(function (table) {
+        delete table[idOf(win)];
+    });
+}
+
+function watchHands(win) {
+    if (!win || !win.normalWindow) return;
+    var moving = false;
+    // つかんだら、落ち着く前でも自由な窓に戻す
+    win.interactiveMoveResizeStarted.connect(function () {
+        moving = win.move;
+        delete snapped[idOf(win)];
+    });
+    win.interactiveMoveResizeFinished.connect(function () {
+        if (moving) carried[idOf(win)] = true;
+    });
+    // 最小化と同時に大きさを戻しても窓が応じないので、開き直したときに戻す
+    win.minimizedChanged.connect(function () {
+        var rect = reopened[idOf(win)];
+        if (win.minimized || !rect) return;
+        delete reopened[idOf(win)];
+        delete snapped[idOf(win)];
+        win.frameGeometry = rect;
+    });
+}
+workspace.windowList().forEach(watchHands);
+workspace.windowAdded.connect(watchHands);
+workspace.windowRemoved.connect(forget);
+
+// ======== src/50-keys.js ========
+// 矢印キー: 寄せる・割る・伸ばす・最小化する・隣へ動かす・戻す。
+
+var restUntil = 0; // この時刻まで矢印を無視する
+var away = null; // 矢印で最小化したばかりの窓。ほかの窓を選ぶまで、↑ で戻せる
+
+function press(direction) {
+    if (away && direction === "U" && comeBack()) return;
     if (Date.now() < restUntil) return;
     away = null;
-    var w = workspace.activeWindow;
-    if (!usable(w)) return;
-    var s = current(w), box = workspace.clientArea(KWin.MaximizeArea, w.output, workspace.currentDesktop);
-    var wasCarried = carried[idOf(w)];
-    delete carried[idOf(w)];
-    if (!s && wasCarried && fitCarried(w)) return;
+
+    var win = workspace.activeWindow;
+    if (!usable(win)) return;
+    var box = workAreaOf(win.output);
+    var state = current(win);
+    var wasCarried = carried[idOf(win)];
+    delete carried[idOf(win)];
+
+    if (!state && wasCarried && fillCarried(win)) return;
     // 最大化してある窓も「全画面」から始める
-    if (!s && near(box, w.frameGeometry)) s = { path: [], free: w.maximizeMode ? null : copy(w.frameGeometry) };
-    if (!s || s.filled) return place(w, d === "U" ? [] : [d], s ? s.free : copy(w.frameGeometry));
-    // 反対の端に付いている窓は、その向きへ伸ばす（ほかの窓に重なってもよい）。それ以外は、その向きの半分に割る
-    for (var i = s.path.length - 1; i >= 0; i--) {
-        if (AXIS[s.path[i]] !== AXIS[d]) continue;
-        if (s.path[i] === d) break;
-        return place(w, s.path.slice(0, i).concat(s.path.slice(i + 1)), s.free);
+    if (!state && near(box, win.frameGeometry)) {
+        state = { path: [], free: win.maximizeMode ? null : copy(win.frameGeometry) };
     }
-    var next = s.path.concat(d);
-    if (!fitsGrid(next, box, w.output.name)) return putAway(w, s, d);
-    // アプリがそれ以上縮まず、押しても変わらないところまで来たら最小化
-    if (near(fitApp(w, rectOf(next, box, w.output.name), next, box), fitApp(w, rectOf(s.path, box, w.output.name), s.path, box))) return putAway(w, s, d);
-    place(w, next, s.free);
+    if (!state || state.filled) {
+        var free = state ? state.free : copy(win.frameGeometry);
+        return place(win, direction === "U" ? [] : [direction], free);
+    }
+    // 反対の端に付いていれば伸ばす（ほかの窓に重なってもよい）。それ以外は割る
+    var bigger = grown(state.path, direction);
+    if (bigger) return place(win, bigger, state.free);
+    var smaller = state.path.concat(direction);
+    if (canShrink(win, state.path, smaller, box)) return place(win, smaller, state.free);
+    putAway(win, state, direction);
 }
-/** 割った先がウィジェットの最小（2×1 マス）以上か */
-function fitsGrid(path, box, name) {
-    var r = rectOf(path, box, name), g = grid(area(box));
-    return !!r && (!g || (r.width >= g.cell * MIN_COLS - 1 && r.height >= g.cell * MIN_ROWS - 1));
+
+/** まだ割れるか。アプリの最小に届いて、押しても形が変わらないなら割れない */
+function canShrink(win, path, smaller, box) {
+    var name = win.output.name;
+    if (!fitsGrid(smaller, box, name)) return false;
+    return !near(fitApp(win, rectOf(smaller, box, name), smaller, box), fitApp(win, rectOf(path, box, name), path, box));
 }
+
 /** これ以上小さくできないので最小化する。ほかに見えている窓があるときだけ */
-function putAway(w, s, d) {
-    if (!w.minimizable || LINK_SKIP.test(String(w.resourceClass || "") + " " + String(w.resourceName || ""))) return;
-    var others = workspace.stackingOrder.some(function (o) { return idOf(o) !== idOf(w) && shownOn(o, w.output) && !o.keepBelow && !o.skipTaskbar; });
+function putAway(win, state, direction) {
+    if (!win.minimizable || isSkipped(win)) return;
+    var others = workspace.stackingOrder.some(function (other) {
+        return idOf(other) !== idOf(win) && shownOn(other, win.output) && isOrdinary(other);
+    });
     if (!others) return;
-    away = { window: w, rect: copy(w.frameGeometry), path: s.path, free: s.free, by: d, at: Date.now() };
-    w.minimized = true;
-    reopened[idOf(w)] = usualRect(w);
-    restUntil = Date.now() + 800; // 押し続けた勢いで、次の窓まで動かさない
+    away = {
+        window: win,
+        rect: copy(win.frameGeometry),
+        path: state.path,
+        free: state.free,
+        by: direction,
+        at: Date.now(),
+    };
+    win.minimized = true;
+    reopened[idOf(win)] = usualRect(win);
+    restUntil = Date.now() + REST_MS; // 押し続けた勢いで、次の窓まで動かさない
 }
-/** マス目ではない、ふだんの大きさ。分からなければ画面の 6 割（アプリの最小より小さくしない） */
-function usualRect(w) {
-    var box = area(workspace.clientArea(KWin.MaximizeArea, w.output, workspace.currentDesktop)), m = w.minSize || { width: 0, height: 0 }, u = usual[idOf(w)];
-    var big = u && u.width >= box.width - SLACK && u.height >= box.height - SLACK;
-    var width = Math.min(box.width, Math.max(m.width, u && !big ? u.width : box.width * 0.6)), height = Math.min(box.height, Math.max(m.height, u && !big ? u.height : box.height * 0.6));
-    var x = u && !big ? u.x : box.x + (box.width - width) / 2, y = u && !big ? u.y : box.y + (box.height - height) / 2;
-    return { x: Math.max(box.x, Math.min(x, box.x + box.width - width)), y: Math.max(box.y, Math.min(y, box.y + box.height - height)), width: width, height: height };
-}
-/** 最小化したばかりの窓を、消える直前の形で戻す。↑ を押し続けて消したときは、その勢いでは戻さない */
+
+/** 最小化したばかりの窓を、消える直前の形で戻す */
 function comeBack() {
-    var a = away, w = a.window;
-    if (w.deleted || !w.minimized) { away = null; return false; }
-    if (a.by === "U" && Date.now() < restUntil) return true;
+    var last = away;
+    var win = last.window;
+    if (win.deleted || !win.minimized) {
+        away = null;
+        return false;
+    }
+    if (last.by === "U" && Date.now() < restUntil) return true; // ↑ の押し過ぎでは戻さない
     away = null;
-    reopened[idOf(w)] = a.rect;
-    w.minimized = false;
-    workspace.activeWindow = w;
-    remember(w, { path: a.path, placed: a.rect, free: a.free });
+    reopened[idOf(win)] = last.rect;
+    win.minimized = false;
+    workspace.activeWindow = win;
+    remember(win, { path: last.path, placed: last.rect, free: last.free });
     return true;
 }
 // 最小化した直後に KWin が自動で選ぶ窓は数えない。その後に本人が選んだら、↑ はその窓のもの
-workspace.windowActivated.connect(function (w) {
-    if (away && w && idOf(w) !== idOf(away.window) && Date.now() - away.at > 1000) away = null; // マウスの下の窓が選ばれる設定では、少し遅れる
+workspace.windowActivated.connect(function (win) {
+    if (!away || !win || idOf(win) === idOf(away.window)) return;
+    if (Date.now() - away.at > AUTO_FOCUS_MS) away = null;
 });
+
 /** 1 段戻す。全画面からは、寄せる前の形へ */
 function back() {
-    var w = workspace.activeWindow;
-    if (!usable(w)) return;
-    var s = current(w);
-    if (!s) return;
-    if (s.path.length) return place(w, s.path.slice(0, -1), s.free);
-    delete snapped[idOf(w)];
-    if (s.free) w.frameGeometry = s.free;
+    var win = workspace.activeWindow;
+    if (!usable(win)) return;
+    var state = current(win);
+    if (!state) return;
+    if (state.path.length) return place(win, state.path.slice(0, -1), state.free);
+    delete snapped[idOf(win)];
+    if (state.free) win.frameGeometry = state.free;
 }
-function move(d) {
-    var w = workspace.activeWindow;
-    if (!usable(w)) return;
-    var s = current(w);
-    // 自由な窓は、今までの「隣の画面へ」と同じ
-    if (!s || s.filled) {
-        var to = screenTowards(w.output, d);
-        if (to) workspace.sendClientToScreen(w, to);
+
+/** 同じ大きさのまま隣へ。端なら隣の画面の手前の端へ。自由な窓は隣の画面へ */
+function move(direction) {
+    var win = workspace.activeWindow;
+    if (!usable(win)) return;
+    var state = current(win);
+    var screen = screenTowards(win.output, direction);
+    if (!state || state.filled) {
+        if (screen) workspace.sendClientToScreen(win, screen);
         return;
     }
-    var next = neighbour(s.path, d);
-    if (next) return place(w, next, s.free);
-    var o = screenTowards(w.output, d);
-    if (!o) return;
-    // 隣の画面では、手前の端から入る
-    var ax = AXIS[d], entry = d === HIGH[ax] ? LOW[ax] : HIGH[ax];
-    var path = s.path.map(function (p) { return AXIS[p] === ax ? entry : p; });
-    place(w, path, s.free, o);
+    var next = neighbour(state.path, direction);
+    if (next) return place(win, next, state.free);
+    if (!screen) return;
+    var axis = AXIS[direction];
+    var entry = direction === HIGH[axis] ? LOW[axis] : HIGH[axis];
+    var path = state.path.map(function (half) { return AXIS[half] === axis ? entry : half; });
+    place(win, path, state.free, screen);
 }
-function screenTowards(from, d) {
-    var f = from.geometry, best = null, bestGap = 0;
-    workspace.screens.forEach(function (o) {
-        var g = o.geometry;
-        if (o === from || o.name === from.name) return;
-        var gap = d === "R" ? g.x - (f.x + f.width) : d === "L" ? f.x - (g.x + g.width)
-            : d === "D" ? g.y - (f.y + f.height) : f.y - (g.y + g.height);
-        var overlap = AXIS[d] === "x" ? Math.min(f.y + f.height, g.y + g.height) - Math.max(f.y, g.y)
-            : Math.min(f.x + f.width, g.x + g.width) - Math.max(f.x, g.x);
+
+/** その向きで一番近い画面 */
+function screenTowards(from, direction) {
+    var axis = AXIS[direction];
+    var side = axis === "x" ? "y" : "x";
+    var here = from.geometry;
+    var best = null;
+    var bestGap = 0;
+    workspace.screens.forEach(function (screen) {
+        if (screen.name === from.name) return;
+        var there = screen.geometry;
+        var gap =
+            direction === HIGH[axis]
+                ? there[axis] - (here[axis] + here[SIZE[axis]])
+                : here[axis] - (there[axis] + there[SIZE[axis]]);
+        var overlap =
+            Math.min(here[side] + here[SIZE[side]], there[side] + there[SIZE[side]]) -
+            Math.max(here[side], there[side]);
         if (gap < -SLACK || overlap <= 0) return;
-        if (!best || gap < bestGap) { best = o; bestGap = gap; }
+        if (!best || gap < bestGap) {
+            best = screen;
+            bestGap = gap;
+        }
     });
     return best;
 }
 
-/** 手でつかんだ窓は、落ち着く前でも自由な窓に戻す。運び終わった窓は覚えておく */
-function watchHand(w) {
-    if (!w || !w.normalWindow) return;
-    var moving = false;
-    w.minimizedChanged.connect(function () {
-        var g = reopened[idOf(w)];
-        if (w.minimized || !g) return;
-        delete reopened[idOf(w)];
-        delete snapped[idOf(w)];
-        w.frameGeometry = g;
-    });
-    w.interactiveMoveResizeStarted.connect(function () { moving = w.move; delete snapped[idOf(w)]; });
-    w.interactiveMoveResizeFinished.connect(function () { if (moving) carried[idOf(w)] = true; });
-}
-workspace.windowList().forEach(watchHand);
-workspace.windowAdded.connect(watchHand);
-workspace.windowRemoved.connect(function (w) { delete snapped[idOf(w)]; delete carried[idOf(w)]; delete usual[idOf(w)]; delete reopened[idOf(w)]; });
-[["Up", "U", "上"], ["Down", "D", "下"], ["Left", "L", "左"], ["Right", "R", "右"]].forEach(function (k) {
-    registerShortcut("Half Snap " + k[0], "半分寄せ: " + k[2] + "の半分へ（自由な窓の上は全画面）", "Meta+" + k[0], function () { press(k[1]); });
-    registerShortcut("Half Snap Move " + k[0], "半分寄せ: 同じ大きさのまま" + k[2] + "へ", "Meta+Shift+" + k[0], function () { move(k[1]); });
+[
+    ["Up", "U", "上"],
+    ["Down", "D", "下"],
+    ["Left", "L", "左"],
+    ["Right", "R", "右"],
+].forEach(function (key) {
+    var name = key[0];
+    var direction = key[1];
+    var label = key[2];
+    registerShortcut(
+        "Half Snap " + name,
+        "半分寄せ: " + label + "の半分へ（自由な窓の上は全画面）",
+        "Meta+" + name,
+        function () { press(direction); }
+    );
+    registerShortcut(
+        "Half Snap Move " + name,
+        "半分寄せ: 同じ大きさのまま" + label + "へ",
+        "Meta+Shift+" + name,
+        function () { move(direction); }
+    );
 });
 registerShortcut("Half Snap Back", "半分寄せ: 1 段戻す", "Meta+Shift+Backspace", back);
+
+// ======== src/60-fill.js ========
 // 空いている所に収める: 見えている窓で囲まれた空きの四角に、いまの窓をぴったり入れる。
 // マウスの下にある空き（無ければ一番広い空き）に入る。後ろに隠れている窓は、無いものとして考える。
-var FIT_HIDDEN = 0.5; // 見えている割合がこれより小さい窓は、空きを作る相手にしない
 
-function overlapArea(a, b) {
-    return Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y));
+function areaOf(rect) {
+    return rect.width * rect.height;
 }
-/** a から手前の窓 covers に隠れた所を除いた広さ（四角を刻んで数える） */
-function visibleArea(a, covers) {
-    var xs = [a.x, a.x + a.width], ys = [a.y, a.y + a.height];
-    covers.forEach(function (c) {
-        [c.x, c.x + c.width].forEach(function (v) { if (v > a.x && v < a.x + a.width) xs.push(v); });
-        [c.y, c.y + c.height].forEach(function (v) { if (v > a.y && v < a.y + a.height) ys.push(v); });
+function overlapArea(a, b) {
+    var width = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+    var height = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+    return Math.max(0, width) * Math.max(0, height);
+}
+/** box の中にある、四角たちの端の線（box の端も含む・小さい順・重複なし） */
+function edgeLines(box, rects, axis) {
+    var from = box[axis];
+    var to = box[axis] + box[SIZE[axis]];
+    var lines = [from, to];
+    rects.forEach(function (rect) {
+        [rect[axis], rect[axis] + rect[SIZE[axis]]].forEach(function (line) {
+            if (line > from && line < to) lines.push(line);
+        });
     });
-    var up = function (p, q) { return p - q; }, sum = 0;
-    xs.sort(up); ys.sort(up);
-    for (var i = 0; i + 1 < xs.length; i++) for (var j = 0; j + 1 < ys.length; j++) {
-        var cell = { x: xs[i], y: ys[j], width: xs[i + 1] - xs[i], height: ys[j + 1] - ys[j] };
-        if (cell.width > 0 && cell.height > 0 && !covers.some(function (c) { return overlapArea(c, cell) > 0; })) sum += cell.width * cell.height;
+    lines.sort(function (a, b) { return a - b; });
+    return lines.filter(function (line, i) { return i === 0 || line - lines[i - 1] > 0.5; });
+}
+/** 手前の窓に隠れていない広さ（四角を刻んで数える） */
+function visibleArea(rect, covers) {
+    var xs = edgeLines(rect, covers, "x");
+    var ys = edgeLines(rect, covers, "y");
+    var sum = 0;
+    for (var i = 0; i + 1 < xs.length; i++) {
+        for (var j = 0; j + 1 < ys.length; j++) {
+            var cell = { x: xs[i], y: ys[j], width: xs[i + 1] - xs[i], height: ys[j + 1] - ys[j] };
+            var hiddenCell = covers.some(function (cover) { return overlapArea(cover, cell) > 0.5; });
+            if (!hiddenCell) sum += areaOf(cell);
+        }
     }
     return sum;
 }
+/** 手前から見て、半分以上見えている窓を選ぶ。shapeOf は窓の形を答える関数 */
+function visibleWindows(screen, shapeOf) {
+    var covers = [];
+    var found = [];
+    workspace.stackingOrder
+        .slice()
+        .reverse()
+        .forEach(function (win) {
+            var rect = shownOn(win, screen) ? shapeOf(win) : null;
+            if (!rect) return;
+            if (visibleArea(rect, covers) >= areaOf(rect) * VISIBLE_RATIO) found.push(win);
+            covers.push(rect);
+        });
+    return found;
+}
+
 /** box の中で、どの窓にも重ならない四角（これ以上広げられないもの）を全部 */
-function emptyRects(box, obstacles, minW, minH) {
-    var xs = [box.x, box.x + box.width], ys = [box.y, box.y + box.height], out = [];
-    obstacles.forEach(function (o) {
-        [o.x, o.x + o.width].forEach(function (v) { if (v > box.x && v < box.x + box.width) xs.push(v); });
-        [o.y, o.y + o.height].forEach(function (v) { if (v > box.y && v < box.y + box.height) ys.push(v); });
-    });
-    var up = function (p, q) { return p - q; }, uniq = function (v, i, l) { return i === 0 || v - l[i - 1] > 0.5; };
-    xs = xs.sort(up).filter(uniq); ys = ys.sort(up).filter(uniq);
-    for (var a = 0; a < xs.length; a++) for (var b = a + 1; b < xs.length; b++) {
-        if (xs[b] - xs[a] < minW) continue;
-        for (var c = 0; c < ys.length; c++) for (var d = c + 1; d < ys.length; d++) {
-            if (ys[d] - ys[c] < minH) continue;
-            var r = { x: xs[a], y: ys[c], width: xs[b] - xs[a], height: ys[d] - ys[c] };
-            if (!obstacles.some(function (o) { return overlapArea(o, r) > 1; })) out.push(r);
+function emptyRects(box, obstacles, minWidth, minHeight) {
+    var xs = edgeLines(box, obstacles, "x");
+    var ys = edgeLines(box, obstacles, "y");
+    var found = [];
+    for (var left = 0; left < xs.length; left++) {
+        for (var right = left + 1; right < xs.length; right++) {
+            if (xs[right] - xs[left] < minWidth) continue;
+            for (var top = 0; top < ys.length; top++) {
+                for (var bottom = top + 1; bottom < ys.length; bottom++) {
+                    if (ys[bottom] - ys[top] < minHeight) continue;
+                    var rect = {
+                        x: xs[left],
+                        y: ys[top],
+                        width: xs[right] - xs[left],
+                        height: ys[bottom] - ys[top],
+                    };
+                    if (isFree(rect, obstacles)) found.push(rect);
+                }
+            }
         }
     }
-    return out.filter(function (r) {
-        return !out.some(function (o) { return o !== r && o.width * o.height > r.width * r.height && Math.abs(overlapArea(o, r) - r.width * r.height) < 1; });
+    return found.filter(function (rect) {
+        return !found.some(function (other) {
+            return areaOf(other) > areaOf(rect) && Math.abs(overlapArea(other, rect) - areaOf(rect)) < 1;
+        });
     });
 }
-/** w を、点 p のある画面の空きに収める。needUnder なら、点が空きの上にあって、ほかの窓で囲まれているときだけ。収めたら true */
-function fitAt(w, p, needUnder) {
-    var screen = w.output;
-    workspace.screens.forEach(function (o) {
-        var g = o.geometry;
-        if (p.x >= g.x && p.x < g.x + g.width && p.y >= g.y && p.y < g.y + g.height) screen = o;
-    });
-    var box = area(workspace.clientArea(KWin.MaximizeArea, screen, workspace.currentDesktop)), covers = [], obstacles = [];
-    workspace.stackingOrder.slice().reverse().forEach(function (o) { // 手前から奥へ
-        if (idOf(o) === idOf(w) || !shownOn(o, screen)) return;
-        var g = copy(o.frameGeometry), shown = visibleArea(g, covers);
-        covers.push(g);
-        if (shown >= g.width * g.height * FIT_HIDDEN && !o.keepBelow) obstacles.push(g);
-    });
+function isFree(rect, obstacles) {
+    return !obstacles.some(function (obstacle) { return overlapArea(obstacle, rect) > 1; });
+}
+
+/** 点のある画面の空きに収める。needUnder なら、ほかの窓で囲まれた空きの上に点があるときだけ。収めたら true */
+function fillAt(win, point, needUnder) {
+    var screen = screenAt(point, win.output);
+    var box = area(workAreaOf(screen));
+    var obstacles = visibleWindows(screen, function (other) {
+        return idOf(other) === idOf(win) ? null : copy(other.frameGeometry);
+    })
+        .filter(function (other) { return !other.keepBelow; })
+        .map(function (other) { return copy(other.frameGeometry); });
     if (needUnder && !obstacles.length) return false;
-    var m = w.minSize || { width: 0, height: 0 };
-    var list = emptyRects(box, obstacles, Math.max(MIN_W, m.width), Math.max(MIN_H, m.height));
-    var size = function (r) { return r.width * r.height; };
-    var under = list.filter(function (r) { return p.x >= r.x && p.x < r.x + r.width && p.y >= r.y && p.y < r.y + r.height; });
-    if (!list.length || (needUnder && !under.length)) return false;
-    var best = (under.length ? under : list).sort(function (a, b) { return size(b) - size(a); })[0];
-    if (w.maximizeMode) w.setMaximize(false, false);
-    if (w.tile) w.tile = null;
-    var s = current(w), free = s ? s.free : copy(w.frameGeometry);
-    if (free) usual[idOf(w)] = free;
-    w.frameGeometry = best;
-    remember(w, { path: [], placed: best, free: free, filled: true });
+
+    var min = minSizeOf(win);
+    var spaces = emptyRects(box, obstacles, Math.max(MIN_WIDTH, min.width), Math.max(MIN_HEIGHT, min.height));
+    var under = spaces.filter(function (space) { return contains(space, point); });
+    if (!spaces.length || (needUnder && !under.length)) return false;
+
+    var best = (under.length ? under : spaces).sort(function (a, b) { return areaOf(b) - areaOf(a); })[0];
+    var state = current(win);
+    var free = state ? state.free : copy(win.frameGeometry);
+    moveTo(win, best, free);
+    remember(win, { path: [], placed: best, free: free, filled: true });
     return true;
 }
-function shownOn(o, screen) {
-    return o.normalWindow && !o.minimized && o.output && o.output.name === screen.name
-        && (!o.desktops.length || o.desktops.indexOf(workspace.currentDesktop) >= 0)
-        && (!o.activities || !o.activities.length || o.activities.indexOf(workspace.currentActivity) >= 0);
-}
 function fit() {
-    var w = workspace.activeWindow;
-    if (usable(w)) fitAt(w, workspace.cursorPos, false);
+    var win = workspace.activeWindow;
+    if (usable(win)) fillAt(win, workspace.cursorPos, false);
 }
 /** マウスで運んだ直後の最初の矢印: 運んだ先の空きに収める */
-function fitCarried(w) {
-    var g = w.frameGeometry, p = workspace.cursorPos;
-    if (!(p.x >= g.x && p.x < g.x + g.width && p.y >= g.y && p.y < g.y + g.height)) p = { x: g.x + g.width / 2, y: g.y + g.height / 2 };
-    return fitAt(w, p, true);
+function fillCarried(win) {
+    var rect = win.frameGeometry;
+    var point = workspace.cursorPos;
+    if (!contains(rect, point)) point = { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+    return fillAt(win, point, true);
 }
 registerShortcut("Half Snap Fit", "半分寄せ: 空いている所に収める", "Meta+Shift+Return", fit);
-// 境目の連動: 端がぴったり付いた窓の片方の大きさを変えると、もう片方も合わせて変わる。
-// 帯（タブの列）だけの大きさまで縮めて離すと、相手を最小化して、その分まで広がる。
-// 同じ境目を共有する窓は全部いっしょに動く（向かいの窓も、同じ側の隣の窓も）。後ろに隠れた窓と移動では連動しない。
-var LINK_BAR = 44;      // タブの列の高さ（論理の大きさ）
-var LINK_BAR_W = 120;   // 左右に並べたときの、帯とみなす幅
-var LINK_TOUCH = 6;     // 付いているとみなす差
-var LINK_SETTLE = 250;  // 離した後、窓が実際の大きさに落ち着くのを待つ時間（ミリ秒）
-var LINK_SKIP = new RegExp(String(readConfig("LinkSkip", "zoom") || "^$"), "i");
-var LINK_ON = !!readConfig("Link", true) && String(readConfig("Link", true)) !== "false";
-var GRID_ON = !!readConfig("GridResize", true) && String(readConfig("GridResize", true)) !== "false"; // 手で変えた端をマス目の線に揃える
-var EDGES = {
-    top: { axis: "y", size: "height", side: "low" }, bottom: { axis: "y", size: "height", side: "high" },
-    left: { axis: "x", size: "width", side: "low" }, right: { axis: "x", size: "width", side: "high" }
-};
-var linking = {}; // internalId → { start, groups: 辺 → 一緒に動く窓 [{ window, start, edge: その窓の動く辺 }] }
-var OPPOSITE = { top: "bottom", bottom: "top", left: "right", right: "left" };
 
-function edgeAt(g, e) { var k = EDGES[e]; return k.side === "low" ? g[k.axis] : g[k.axis] + g[k.size]; }
-function linkable(w) {
-    return w && w.normalWindow && !w.minimized && !w.fullScreen && !w.maximizeMode && w.resizeable && !w.deleted
-        && !LINK_SKIP.test(String(w.resourceClass || "") + " " + String(w.resourceName || ""));
+// ======== src/70-link.js ========
+// 境目の連動: 端がぴったり付いた窓の 1 枚の大きさを変えると、同じ境目を共有する窓も全部合わせて変わる。
+// 離したとき、動かした端をマス目の線に揃える。帯（タブの列）だけまで縮めて離すと、相手を最小化して、その分まで広がる。
+// 後ろに隠れた窓と、移動では連動しない。
+
+var EDGES = {
+    top: { axis: "y", low: true, opposite: "bottom" },
+    bottom: { axis: "y", low: false, opposite: "top" },
+    left: { axis: "x", low: true, opposite: "right" },
+    right: { axis: "x", low: false, opposite: "left" },
+};
+var linking = {}; // 大きさを変えている窓 → { start: つかむ前の形, groups: 辺 → 一緒に動く窓 [member] }
+// member = { window, start: 動かす前の形, edge: その窓の動く辺 }
+
+function edgeAt(rect, edge) {
+    var axis = EDGES[edge].axis;
+    return EDGES[edge].low ? rect[axis] : rect[axis] + rect[SIZE[axis]];
 }
-function together(a, b) {
-    return a.output && b.output && a.output.name === b.output.name && (b.desktops.length === 0 || b.desktops.indexOf(workspace.currentDesktop) >= 0)
-        && (!b.activities || b.activities.length === 0 || b.activities.indexOf(workspace.currentActivity) >= 0);
-}
-/** 境目を見てよい窓（手前の窓に半分以上隠れていないもの） */
-function linkCandidates(w, start) {
-    var covers = [], out = [];
-    workspace.stackingOrder.slice().reverse().forEach(function (o) {
-        if (!o.normalWindow || o.minimized || !together(w, o)) return;
-        var me = idOf(o) === idOf(w), g = me ? start : copy(o.frameGeometry); // 動かしている窓は、つかむ前の形で見る
-        var shown = visibleArea(g, covers) >= g.width * g.height * FIT_HIDDEN;
-        covers.push(g);
-        if (!me && shown && linkable(o) && o.minimizable && !o.keepBelow && !o.skipTaskbar) out.push(o);
-    });
+/** 動かない側の端を fixed に置き、動く側の端を to に置いた形 */
+function withEdge(rect, edge, to) {
+    var axis = EDGES[edge].axis;
+    var fixed = edgeAt(rect, EDGES[edge].opposite);
+    var out = copy(rect);
+    out[SIZE[axis]] = Math.abs(fixed - to);
+    if (EDGES[edge].low) out[axis] = to;
     return out;
 }
-/** w の辺 e と境目を共有する窓を、つながりをたどって全部集める */
-function groupOf(w, start, e) {
-    var k = EDGES[e], oa = k.axis === "x" ? "y" : "x", os = k.axis === "x" ? "height" : "width", line = edgeAt(start, e);
-    var left = linkCandidates(w, start).map(function (o) { return { window: o, start: copy(o.frameGeometry) }; });
-    var group = [], todo = [{ start: start, edge: e }];
-    while (todo.length) {
-        var from = todo.pop(), want = OPPOSITE[from.edge];
-        left = left.filter(function (m) {
-            var len = Math.min(from.start[oa] + from.start[os], m.start[oa] + m.start[os]) - Math.max(from.start[oa], m.start[oa]);
-            if (Math.abs(edgeAt(m.start, want) - line) > LINK_TOUCH || len < 40) return true;
-            m.edge = want;
-            group.push(m);
-            todo.push(m);
+function linkable(win) {
+    return (
+        win &&
+        win.normalWindow &&
+        !win.minimized &&
+        !win.fullScreen &&
+        !win.maximizeMode &&
+        win.resizeable &&
+        !win.deleted &&
+        !isSkipped(win)
+    );
+}
+
+// ---- 一緒に動く窓を集める ----
+
+function linkCandidates(win, start) {
+    return visibleWindows(win.output, function (other) {
+        return idOf(other) === idOf(win) ? start : copy(other.frameGeometry); // 動かしている窓は、つかむ前の形で見る
+    }).filter(function (other) {
+        return idOf(other) !== idOf(win) && linkable(other) && other.minimizable && isOrdinary(other);
+    });
+}
+/** win の辺と境目を共有する窓を、つながりをたどって全部集める（向かいの窓も、同じ側の隣の窓も） */
+function groupOf(win, start, edge) {
+    var side = EDGES[edge].axis === "x" ? "y" : "x";
+    var line = edgeAt(start, edge);
+    var rest = linkCandidates(win, start).map(function (other) {
+        return { window: other, start: copy(other.frameGeometry) };
+    });
+    var group = [];
+    var queue = [{ start: start, edge: edge }];
+
+    function sharedLength(a, b) {
+        return Math.min(a[side] + a[SIZE[side]], b[side] + b[SIZE[side]]) - Math.max(a[side], b[side]);
+    }
+    while (queue.length) {
+        var from = queue.pop();
+        var facing = EDGES[from.edge].opposite;
+        rest = rest.filter(function (member) {
+            var touches = Math.abs(edgeAt(member.start, facing) - line) <= TOUCH;
+            if (!touches || sharedLength(from.start, member.start) < MIN_SHARED) return true;
+            member.edge = facing;
+            group.push(member);
+            queue.push(member);
             return false;
         });
     }
     return group;
 }
-function farOf(m) { return edgeAt(m.start, OPPOSITE[m.edge]); }
-function roomOf(m, at) { return EDGES[m.edge].side === "low" ? farOf(m) - at : at - farOf(m); }
-function barOf(m) { return EDGES[m.edge].axis === "y" ? LINK_BAR : LINK_BAR_W; }
-function minOf(m) { return Math.max(barOf(m), (m.window.minSize || {})[EDGES[m.edge].size] || 0); }
-function rectAt(m, at) {
-    var k = EDGES[m.edge], g = copy(m.start), size = Math.max(minOf(m), roomOf(m, at)), max = (m.window.maxSize || {})[k.size] || 0;
-    if (max >= minOf(m)) size = Math.min(size, Math.max(max, m.start[k.size]));
-    g[k.size] = size;
-    if (k.side === "low") g[k.axis] = farOf(m) - size;
-    return g;
+
+// ---- 1 枚ずつの大きさ ----
+
+function farOf(member) {
+    return edgeAt(member.start, EDGES[member.edge].opposite);
 }
-function alive(m) { return !m.window.deleted && !m.window.minimized; }
-function linkStep(w, now) {
-    var l = linking[idOf(w)];
-    if (!l) return;
-    Object.keys(EDGES).forEach(function (e) {
-        // 動いた辺だけ（一度組んだ相手は離すまで変えない）
-        if (!(e in l.groups) && Math.abs(edgeAt(now, e) - edgeAt(l.start, e)) > 1) l.groups[e] = LINK_ON ? groupOf(w, l.start, e) : [];
-        (l.groups[e] || []).filter(alive).forEach(function (m) { m.window.frameGeometry = rectAt(m, edgeAt(now, e)); });
-    });
+/** 境目が at に来たとき、その窓に残る大きさ */
+function roomOf(member, at) {
+    return EDGES[member.edge].low ? farOf(member) - at : at - farOf(member);
 }
-function linkEnd(w) {
-    var l = linking[idOf(w)];
-    if (!l) return;
-    delete linking[idOf(w)];
-    if (w.deleted) return;
-    var g = copy(w.frameGeometry), fixed = false; // Esc で取り消したときは元の形なので、相手も元へ戻る
-    var lines = linesOf(workspace.clientArea(KWin.MaximizeArea, w.output, workspace.currentDesktop), w.output.name);
-    Object.keys(l.groups).forEach(function (e) {
-        var k = EDGES[e], at = edgeAt(g, e), group = l.groups[e].filter(alive), gone = [], stay = [];
-        var moved = Math.abs(at - edgeAt(l.start, e)) > 1;
-        if (moved) group.forEach(function (m) { (roomOf(m, at) <= barOf(m) ? gone : stay).push(m); }); else stay = group;
-        gone.forEach(function (m) {
-            m.window.minimized = true;
-            reopened[idOf(m.window)] = usual[idOf(m.window)] ? usualRect(m.window) : m.start; // 開き直したときの大きさ（最小化と同時に戻しても、窓が応じない）
+function tabBarOf(member) {
+    return EDGES[member.edge].axis === "y" ? TAB_BAR_HEIGHT : TAB_BAR_WIDTH;
+}
+function smallestOf(member) {
+    return Math.max(tabBarOf(member), minSizeOf(member.window)[SIZE[EDGES[member.edge].axis]] || 0);
+}
+/** 境目を at に置いたときの形（アプリの最小・最大で止まる） */
+function rectAt(member, at) {
+    var axis = EDGES[member.edge].axis;
+    var size = Math.max(smallestOf(member), roomOf(member, at));
+    var max = (member.window.maxSize || {})[SIZE[axis]] || 0;
+    if (max >= smallestOf(member)) size = Math.min(size, Math.max(max, member.start[SIZE[axis]]));
+    var far = farOf(member);
+    return withEdge(member.start, member.edge, EDGES[member.edge].low ? far - size : far + size);
+}
+function isAlive(member) {
+    return !member.window.deleted && !member.window.minimized;
+}
+
+// ---- ドラッグの途中と終わり ----
+
+function linkStep(win, now) {
+    var link = linking[idOf(win)];
+    if (!link) return;
+    Object.keys(EDGES).forEach(function (edge) {
+        var moved = Math.abs(edgeAt(now, edge) - edgeAt(link.start, edge)) > 1;
+        if (moved && !(edge in link.groups)) link.groups[edge] = LINK_ON ? groupOf(win, link.start, edge) : [];
+        (link.groups[edge] || []).filter(isAlive).forEach(function (member) {
+            member.window.frameGeometry = rectAt(member, edgeAt(now, edge));
         });
-        // 残る窓と自分の最小で、境目を置ける範囲
-        var lo = -Infinity, hi = Infinity, own = Math.max(k.axis === "y" ? MIN_H : MIN_W, (w.minSize || {})[k.size] || 0), opp = edgeAt(g, OPPOSITE[e]);
-        if (k.side === "low") hi = opp - own; else lo = opp + own;
-        stay.forEach(function (m) {
-            if (EDGES[m.edge].side === "low") hi = Math.min(hi, farOf(m) - minOf(m)); else lo = Math.max(lo, farOf(m) + minOf(m));
-        });
-        var facing = function (m) { return m.edge !== e; }, to = at, goneFacing = gone.filter(facing);
-        if (goneFacing.length && !stay.some(facing)) { // 向かいが全部最小化したら、その分まで広がる（手前で止まる方に合わせる）
-            to = goneFacing.map(farOf).reduce(function (p, q) { return k.side === "low" ? Math.max(p, q) : Math.min(p, q); });
-        } else if (moved && GRID_ON) {
-            var ok = lines[k.axis].filter(function (v) { return v >= lo - 1 && v <= hi + 1; });
-            if (ok.length) to = ok.reduce(function (p, q) { return Math.abs(q - at) < Math.abs(p - at) ? q : p; });
-            else if (lo <= hi) to = Math.max(lo, Math.min(hi, at));
-        } else if (moved && lo <= hi) to = Math.max(lo, Math.min(hi, at));
-        stay.forEach(function (m) { m.window.frameGeometry = moved ? rectAt(m, to) : m.start; });
-        if (Math.abs(to - at) < 1) return;
-        fixed = true;
-        if (k.side === "low") { g[k.size] += g[k.axis] - to; g[k.axis] = to; } else g[k.size] = to - g[k.axis];
     });
-    if (fixed) w.frameGeometry = g;
 }
-function linkWatch(w) {
-    if (!w || !w.normalWindow) return;
-    w.interactiveMoveResizeStarted.connect(function () {
-        if (w.resize && linkable(w)) linking[idOf(w)] = { start: copy(w.frameGeometry), groups: {} };
-        else delete linking[idOf(w)];
+
+function linkEnd(win) {
+    var link = linking[idOf(win)];
+    if (!link) return;
+    delete linking[idOf(win)];
+    if (win.deleted) return;
+    var rect = copy(win.frameGeometry);
+    var before = copy(rect);
+    Object.keys(link.groups).forEach(function (edge) {
+        rect = settleEdge(win, link, edge, rect);
     });
-    w.interactiveMoveResizeStepped.connect(function (g) { linkStep(w, g); });
-    w.interactiveMoveResizeFinished.connect(function () {
-        var mine = linking[idOf(w)];
-        if (!mine) return;
-        var t = new QTimer();
-        t.interval = LINK_SETTLE;
-        t.singleShot = true;
-        t.timeout.connect(function () { if (linking[idOf(w)] === mine) linkEnd(w); });
-        mine.timer = t;
-        t.start();
+    if (Math.abs(before.x - rect.x) >= 1 || Math.abs(before.y - rect.y) >= 1 || sizeChanged(before, rect)) {
+        win.frameGeometry = rect;
+    }
+}
+function sizeChanged(a, b) {
+    return Math.abs(a.width - b.width) >= 1 || Math.abs(a.height - b.height) >= 1;
+}
+
+/** 1 つの境目を落ち着かせ、動かした窓の形を返す */
+function settleEdge(win, link, edge, rect) {
+    var at = edgeAt(rect, edge);
+    var group = link.groups[edge].filter(isAlive);
+    var cancelled = Math.abs(at - edgeAt(link.start, edge)) <= 1; // Esc で取り消した
+    if (cancelled) {
+        group.forEach(function (member) { member.window.frameGeometry = member.start; });
+        return rect;
+    }
+    var gone = group.filter(function (member) { return roomOf(member, at) <= tabBarOf(member); });
+    var stay = group.filter(function (member) { return gone.indexOf(member) < 0; });
+    gone.forEach(minimizeMember);
+
+    var to = settledLine(win, rect, edge, at, gone, stay);
+    stay.forEach(function (member) { member.window.frameGeometry = rectAt(member, to); });
+    return Math.abs(to - at) < 1 ? rect : withEdge(rect, edge, to);
+}
+function minimizeMember(member) {
+    var win = member.window;
+    win.minimized = true;
+    reopened[idOf(win)] = usual[idOf(win)] ? usualRect(win) : member.start;
+}
+
+/** 境目を最後に置く線 */
+function settledLine(win, rect, edge, at, gone, stay) {
+    var facing = function (member) { return member.edge !== edge; };
+    var goneFacing = gone.filter(facing);
+    // 向かいが全部最小化したら、その分まで広がる（手前で止まる方に合わせる）
+    if (goneFacing.length && !stay.some(facing)) {
+        return (EDGES[edge].low ? Math.max : Math.min).apply(null, goneFacing.map(farOf));
+    }
+    var limit = allowedRange(win, rect, edge, stay);
+    if (limit.low > limit.high) return at;
+    if (GRID_ON) {
+        var lines = linesOf(workAreaOf(win.output), win.output.name)[EDGES[edge].axis].filter(function (line) {
+            return line >= limit.low - 1 && line <= limit.high + 1;
+        });
+        if (lines.length) {
+            return lines.reduce(function (best, line) {
+                return Math.abs(line - at) < Math.abs(best - at) ? line : best;
+            });
+        }
+    }
+    return clamp(at, limit.low, limit.high);
+}
+/** 自分と残る窓がアプリの最小を割らずに、境目を置ける範囲 */
+function allowedRange(win, rect, edge, stay) {
+    var axis = EDGES[edge].axis;
+    var own = Math.max(axis === "y" ? MIN_HEIGHT : MIN_WIDTH, minSizeOf(win)[SIZE[axis]] || 0);
+    var range = { low: -Infinity, high: Infinity };
+    function keep(isLow, far, size) {
+        if (isLow) range.high = Math.min(range.high, far - size);
+        else range.low = Math.max(range.low, far + size);
+    }
+    keep(EDGES[edge].low, edgeAt(rect, EDGES[edge].opposite), own);
+    stay.forEach(function (member) { keep(EDGES[member.edge].low, farOf(member), smallestOf(member)); });
+    return range;
+}
+
+function watchResize(win) {
+    if (!win || !win.normalWindow) return;
+    win.interactiveMoveResizeStarted.connect(function () {
+        if (win.resize && linkable(win)) linking[idOf(win)] = { start: copy(win.frameGeometry), groups: {} };
+        else delete linking[idOf(win)];
+    });
+    win.interactiveMoveResizeStepped.connect(function (rect) { linkStep(win, rect); });
+    win.interactiveMoveResizeFinished.connect(function () {
+        var link = linking[idOf(win)];
+        if (!link) return;
+        link.timer = runLater(RELEASE_MS, function () {
+            if (linking[idOf(win)] === link) linkEnd(win); // 離した直後にまたつかんだら、前の後始末はしない
+        });
     });
 }
 if (LINK_ON || GRID_ON) {
-    workspace.windowList().forEach(linkWatch);
-    workspace.windowAdded.connect(linkWatch);
-    workspace.windowRemoved.connect(function (w) { delete linking[idOf(w)]; });
+    workspace.windowList().forEach(watchResize);
+    workspace.windowAdded.connect(watchResize);
+    workspace.windowRemoved.connect(function (win) { delete linking[idOf(win)]; });
 }
+
+// ======== src/80-restore.js ========
 // 最小化した窓を、新しい順に 1 枚ずつ戻す。押すたびに次の窓。隠してある窓（タスクバーに出さないもの）は戻さない。
+
 var hidden = []; // 最小化した順の internalId
 
-function restoreWatch(w) {
-    if (!w || !w.normalWindow) return;
-    w.minimizedChanged.connect(function () {
-        hidden = hidden.filter(function (id) { return id !== idOf(w); });
-        if (w.minimized) hidden.push(idOf(w));
+function dropHidden(win) {
+    hidden = hidden.filter(function (id) { return id !== idOf(win); });
+}
+function watchMinimize(win) {
+    if (!win || !win.normalWindow) return;
+    win.minimizedChanged.connect(function () {
+        dropHidden(win);
+        if (win.minimized) hidden.push(idOf(win));
     });
 }
-function restorable(w) {
-    return w.minimized && w.normalWindow && !w.skipTaskbar && !w.deleted
-        && (!w.desktops.length || w.desktops.indexOf(workspace.currentDesktop) >= 0)
-        && (!w.activities || !w.activities.length || w.activities.indexOf(workspace.currentActivity) >= 0);
+function restorable(win) {
+    return win.minimized && win.normalWindow && !win.skipTaskbar && !win.deleted && isHere(win);
 }
 function restoreLast() {
-    var list = workspace.windowList().filter(restorable);
-    if (!list.length) return;
-    // 記録に無い窓（この拡張より前に最小化したもの）は、最後に回す
-    list.sort(function (a, b) { return hidden.indexOf(idOf(b)) - hidden.indexOf(idOf(a)); });
-    list[0].minimized = false;
-    workspace.activeWindow = list[0];
+    // 記録に無い窓（この拡張より前に最小化したもの）は、最後に回る
+    var newest = workspace
+        .windowList()
+        .filter(restorable)
+        .sort(function (a, b) { return hidden.indexOf(idOf(b)) - hidden.indexOf(idOf(a)); })[0];
+    if (!newest) return;
+    newest.minimized = false;
+    workspace.activeWindow = newest;
 }
-workspace.windowList().forEach(restoreWatch);
-workspace.windowAdded.connect(restoreWatch);
-workspace.windowRemoved.connect(function (w) { hidden = hidden.filter(function (id) { return id !== idOf(w); }); });
+workspace.windowList().forEach(watchMinimize);
+workspace.windowAdded.connect(watchMinimize);
+workspace.windowRemoved.connect(dropHidden);
 registerShortcut("Half Snap Restore", "半分寄せ: 最小化した窓を戻す", "Meta+Return", restoreLast);

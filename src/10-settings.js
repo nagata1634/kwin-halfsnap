@@ -1,0 +1,40 @@
+// 設定と、動きを決める数字。
+
+var MIN_COLS = 2; // 一番小さい窓（ウィジェットの最小と同じ 2×1 マス）
+var MIN_ROWS = 1;
+var MIN_WIDTH = 224; // 2×1 マスの、あり得る一番小さい大きさ
+var MIN_HEIGHT = 112;
+var SLACK = 4; // 同じ形とみなす差
+var TOUCH = 6; // 端が付いているとみなす差
+var MIN_SHARED = 40; // 境目を共有しているとみなす長さ
+var TAB_BAR_HEIGHT = 44; // タブの帯だけの高さ（これ以下まで縮めたら最小化）
+var TAB_BAR_WIDTH = 120; // 左右に並べたときの、帯とみなす幅
+var VISIBLE_RATIO = 0.5; // 見えている割合がこれより小さい窓は、無いものとして考える
+var DEFAULT_RATIO = 0.6; // ふだんの大きさが分からない窓の大きさ（画面に対する割合）
+
+var SETTLE_MS = 500; // 窓が頼んだ大きさに落ち着くのを待つ時間
+var RELEASE_MS = 250; // ドラッグを離した後、落ち着くのを待つ時間
+var REST_MS = 800; // 最小化した直後、押し続けた勢いを無視する時間
+var AUTO_FOCUS_MS = 1000; // 最小化した後、KWin が自動で次の窓を選ぶまでの時間
+
+function isOn(name) {
+    return String(readConfig(name, true)) !== "false" && readConfig(name, true) !== "";
+}
+var LINK_ON = isOn("Link"); // 境目の連動
+var GRID_ON = isOn("GridResize"); // 手で変えた端をマス目に揃える
+var SKIP = new RegExp(String(readConfig("LinkSkip", "zoom") || "^$"), "i"); // 連動・最小化をしないアプリ
+
+/** 駒のために空ける列・行。設定は「DP-8=R2, DP-7=B1」（L・R＝列、T・B＝行） */
+function reserveOf(screenName) {
+    var reserved = { L: 0, R: 0, T: 0, B: 0 };
+    String(readConfig("Reserve", "") || "")
+        .split(",")
+        .forEach(function (item) {
+            var match = /^\s*(\S+?)\s*=\s*((?:[LRTB]\d\s*)+)$/.exec(item);
+            if (!match || match[1] !== screenName) return;
+            match[2].replace(/([LRTB])(\d)/g, function (_, side, count) {
+                reserved[side] = Number(count);
+            });
+        });
+    return reserved;
+}
