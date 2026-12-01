@@ -58,6 +58,8 @@ var LOW = { x: "L", y: "U" }, HIGH = { x: "R", y: "D" };
 var MIN_COLS = 2, MIN_ROWS = 1, MIN_W = 224, MIN_H = 112, SLACK = 4; // 一番小さいのはウィジェットの最小（2×1 マス）
 var SETTLE = 500; // 窓が頼んだ大きさに落ち着くのを待つ時間（ミリ秒）
 var restUntil = 0;
+var usual = {};   // 寄せる前の、ふだんの形（最小化した窓を開き直すとき）
+var reopened = {}; // 開き直したときに戻す形
 var carried = {}; // マウスで運んだ窓（次の矢印で、運んだ先の空きに収める）
 var snapped = {}; // internalId → { path, placed: 置いた後の実際の形, free: 寄せる前の形, settling: 落ち着くのを待っている }
 
@@ -130,6 +132,7 @@ function place(w, path, free, screen) {
     if (w.maximizeMode) w.setMaximize(false, false);
     if (w.tile) w.tile = null;
     w.frameGeometry = r;
+    if (free) usual[idOf(w)] = free;
     remember(w, { path: path, placed: r, free: free });
 }
 /** 置いた場所を覚える。落ち着いた後の実際の形（アプリの都合で少しずれる）を、後で手で動かされたかの目安にする */
@@ -162,6 +165,12 @@ function press(d) {
     // 最大化してある窓も「全画面」から始める
     if (!s && near(box, w.frameGeometry)) s = { path: [], free: w.maximizeMode ? null : copy(w.frameGeometry) };
     if (!s || s.filled) return place(w, d === "U" ? [] : [d], s ? s.free : copy(w.frameGeometry));
+    // 反対の端に付いている窓は、その向きへ伸ばす（ほかの窓に重なってもよい）。それ以外は、その向きの半分に割る
+    for (var i = s.path.length - 1; i >= 0; i--) {
+        if (AXIS[s.path[i]] !== AXIS[d]) continue;
+        if (s.path[i] === d) break;
+        return place(w, s.path.slice(0, i).concat(s.path.slice(i + 1)), s.free);
+    }
     var next = s.path.concat(d);
     if (!fitsGrid(next, box, w.output.name)) return putAway(w, s);
     if (!bigEnough(w, rectOf(next, box, w.output.name))) return; // アプリがそれ以上縮まない
@@ -178,7 +187,16 @@ function putAway(w, s) {
     var others = workspace.stackingOrder.some(function (o) { return idOf(o) !== idOf(w) && shownOn(o, w.output); });
     if (!others) return;
     w.minimized = true;
+    reopened[idOf(w)] = usualRect(w);
     restUntil = Date.now() + 800; // 押し続けた勢いで、次の窓まで動かさない
+}
+/** マス目ではない、ふだんの大きさ。分からなければ画面の 6 割（アプリの最小より小さくしない） */
+function usualRect(w) {
+    var box = area(workspace.clientArea(KWin.MaximizeArea, w.output, workspace.currentDesktop)), m = w.minSize || { width: 0, height: 0 }, u = usual[idOf(w)];
+    var big = u && u.width >= box.width - SLACK && u.height >= box.height - SLACK;
+    var width = Math.min(box.width, Math.max(m.width, u && !big ? u.width : box.width * 0.6)), height = Math.min(box.height, Math.max(m.height, u && !big ? u.height : box.height * 0.6));
+    var x = u && !big ? u.x : box.x + (box.width - width) / 2, y = u && !big ? u.y : box.y + (box.height - height) / 2;
+    return { x: Math.max(box.x, Math.min(x, box.x + box.width - width)), y: Math.max(box.y, Math.min(y, box.y + box.height - height)), width: width, height: height };
 }
 /** 1 段戻す。全画面からは、寄せる前の形へ */
 function back() {
@@ -229,12 +247,19 @@ function screenTowards(from, d) {
 function watchHand(w) {
     if (!w || !w.normalWindow) return;
     var moving = false;
+    w.minimizedChanged.connect(function () {
+        var g = reopened[idOf(w)];
+        if (w.minimized || !g) return;
+        delete reopened[idOf(w)];
+        delete snapped[idOf(w)];
+        w.frameGeometry = g;
+    });
     w.interactiveMoveResizeStarted.connect(function () { moving = w.move; delete snapped[idOf(w)]; });
     w.interactiveMoveResizeFinished.connect(function () { if (moving) carried[idOf(w)] = true; });
 }
 workspace.windowList().forEach(watchHand);
 workspace.windowAdded.connect(watchHand);
-workspace.windowRemoved.connect(function (w) { delete snapped[idOf(w)]; delete carried[idOf(w)]; });
+workspace.windowRemoved.connect(function (w) { delete snapped[idOf(w)]; delete carried[idOf(w)]; delete usual[idOf(w)]; delete reopened[idOf(w)]; });
 [["Up", "U", "上"], ["Down", "D", "下"], ["Left", "L", "左"], ["Right", "R", "右"]].forEach(function (k) {
     registerShortcut("Half Snap " + k[0], "半分寄せ: " + k[2] + "の半分へ（自由な窓の上は全画面）", "Meta+" + k[0], function () { press(k[1]); });
     registerShortcut("Half Snap Move " + k[0], "半分寄せ: 同じ大きさのまま" + k[2] + "へ", "Meta+Shift+" + k[0], function () { move(k[1]); });
@@ -307,6 +332,7 @@ function fitAt(w, p, needUnder) {
     if (w.maximizeMode) w.setMaximize(false, false);
     if (w.tile) w.tile = null;
     var s = current(w), free = s ? s.free : copy(w.frameGeometry);
+    if (free) usual[idOf(w)] = free;
     w.frameGeometry = best;
     remember(w, { path: [], placed: best, free: free, filled: true });
     return true;
@@ -339,7 +365,6 @@ var EDGES = {
     top: { axis: "y", size: "height", side: "low" }, bottom: { axis: "y", size: "height", side: "high" },
     left: { axis: "x", size: "width", side: "low" }, right: { axis: "x", size: "width", side: "high" }
 };
-var reopened = {};
 var linking = {}; // internalId → { start, groups: 辺 → 一緒に動く窓 [{ window, start, edge: その窓の動く辺 }] }
 var OPPOSITE = { top: "bottom", bottom: "top", left: "right", right: "left" };
 
@@ -414,7 +439,7 @@ function linkEnd(w) {
         group.forEach(function (m) { (roomOf(m, at) <= barOf(m) ? gone : stay).push(m); });
         gone.forEach(function (m) {
             m.window.minimized = true;
-            reopened[idOf(m.window)] = m.start; // 開き直したとき、縮める前の大きさに戻す（最小化と同時に戻しても、窓が応じない）
+            reopened[idOf(m.window)] = usual[idOf(m.window)] ? usualRect(m.window) : m.start; // 開き直したときの大きさ（最小化と同時に戻しても、窓が応じない）
         });
         // 向かいが全部最小化したら、その分まで広がる（手前で止まる方に合わせる）
         var facing = function (m) { return m.edge !== e; }, to = at;
@@ -437,12 +462,6 @@ function linkWatch(w) {
         if (w.resize && linkable(w)) linking[idOf(w)] = { start: copy(w.frameGeometry), groups: {} };
         else delete linking[idOf(w)];
     });
-    w.minimizedChanged.connect(function () {
-        var g = reopened[idOf(w)];
-        if (w.minimized || !g) return;
-        delete reopened[idOf(w)];
-        w.frameGeometry = g;
-    });
     w.interactiveMoveResizeStepped.connect(function (g) { linkStep(w, g); });
     w.interactiveMoveResizeFinished.connect(function () {
         var mine = linking[idOf(w)];
@@ -458,5 +477,5 @@ function linkWatch(w) {
 if (readConfig("Link", true)) {
     workspace.windowList().forEach(linkWatch);
     workspace.windowAdded.connect(linkWatch);
-    workspace.windowRemoved.connect(function (w) { delete linking[idOf(w)]; delete reopened[idOf(w)]; });
+    workspace.windowRemoved.connect(function (w) { delete linking[idOf(w)]; });
 }

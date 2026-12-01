@@ -10,7 +10,6 @@ var EDGES = {
     top: { axis: "y", size: "height", side: "low" }, bottom: { axis: "y", size: "height", side: "high" },
     left: { axis: "x", size: "width", side: "low" }, right: { axis: "x", size: "width", side: "high" }
 };
-var reopened = {};
 var linking = {}; // internalId → { start, groups: 辺 → 一緒に動く窓 [{ window, start, edge: その窓の動く辺 }] }
 var OPPOSITE = { top: "bottom", bottom: "top", left: "right", right: "left" };
 
@@ -85,7 +84,7 @@ function linkEnd(w) {
         group.forEach(function (m) { (roomOf(m, at) <= barOf(m) ? gone : stay).push(m); });
         gone.forEach(function (m) {
             m.window.minimized = true;
-            reopened[idOf(m.window)] = m.start; // 開き直したとき、縮める前の大きさに戻す（最小化と同時に戻しても、窓が応じない）
+            reopened[idOf(m.window)] = usual[idOf(m.window)] ? usualRect(m.window) : m.start; // 開き直したときの大きさ（最小化と同時に戻しても、窓が応じない）
         });
         // 向かいが全部最小化したら、その分まで広がる（手前で止まる方に合わせる）
         var facing = function (m) { return m.edge !== e; }, to = at;
@@ -108,12 +107,6 @@ function linkWatch(w) {
         if (w.resize && linkable(w)) linking[idOf(w)] = { start: copy(w.frameGeometry), groups: {} };
         else delete linking[idOf(w)];
     });
-    w.minimizedChanged.connect(function () {
-        var g = reopened[idOf(w)];
-        if (w.minimized || !g) return;
-        delete reopened[idOf(w)];
-        w.frameGeometry = g;
-    });
     w.interactiveMoveResizeStepped.connect(function (g) { linkStep(w, g); });
     w.interactiveMoveResizeFinished.connect(function () {
         var mine = linking[idOf(w)];
@@ -129,5 +122,5 @@ function linkWatch(w) {
 if (readConfig("Link", true)) {
     workspace.windowList().forEach(linkWatch);
     workspace.windowAdded.connect(linkWatch);
-    workspace.windowRemoved.connect(function (w) { delete linking[idOf(w)]; delete reopened[idOf(w)]; });
+    workspace.windowRemoved.connect(function (w) { delete linking[idOf(w)]; });
 }

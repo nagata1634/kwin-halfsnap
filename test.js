@@ -18,7 +18,10 @@ active=win({minSize:{width:934,height:372}});go('Left');const l={...G()};go('Lef
 active=win({maximizeMode:3});active.frameGeometry=areas['DP-7'];go('Down');assert.equal(G().y+G().height,1754);
 active=win({minimizable:true,desktops:[],activities:[]});active.frameGeometry={x:2100,y:200,width:500,height:500};for(let i=0;i<12;i++)go('Down');assert.equal(active.minimized,false); // ほかに窓が無ければ最小化しない
 const cell=grid(areas['DP-8']).cell;assert.ok(G().height>=cell&&G().height<2*cell,JSON.stringify(G()));const last={...G()};go('Left');assert.ok(G().width>=2*cell);go('Left Left Left');assert.equal(active.minimized,false);assert.ok(G().width>=2*cell-1);
-workspace.stackingOrder=[active,win({desktops:[],activities:[]})];workspace.stackingOrder[1].frameGeometry={x:2100,y:200,width:500,height:500};go('Left');assert.equal(active.minimized,true);active=workspace.stackingOrder[1];const still={...G()};go('Down');assert.deepEqual(G(),still);restUntil=0;go('Down');assert.notDeepEqual(G(),still);workspace.stackingOrder=[];
+workspace.stackingOrder=[active,win({desktops:[],activities:[]})];workspace.stackingOrder[1].frameGeometry={x:2100,y:200,width:500,height:500};go('Left');assert.equal(active.minimized,true);assert.deepEqual(usualRect(active),{x:2100,y:200,width:500,height:500});active=workspace.stackingOrder[1];const still={...G()};go('Down');assert.deepEqual(G(),still);restUntil=0;go('Down');assert.notDeepEqual(G(),still);workspace.stackingOrder=[];
+active=win();go('Down Right Up');const p5={...G()};go('Left');assert.deepEqual([G().x,G().width,G().height],[0,1969,p5.height]);go('Shift+Backspace');
+active=win();go('Down Right Up Down');assert.equal(G().y+G().height,1754);assert.equal(G().x,p5.x);go('Left');const p8={...G()};active=win();go('Down');assert.deepEqual(G(),p8);go('Right');const p6={...G()};go('Left');assert.deepEqual(G(),p8);go('Right');assert.deepEqual(G(),p6);go('Up');assert.deepEqual([G().y,G().height],[730,1024]);
+active=win();go('Right Left');assert.deepEqual(G(),full('DP-7'));
 active=null;go('Up');
 // 駒と同じマスの線に乗る・隙間なし・重なりなし（いろいろな画面）
 let bad=0,checks=0;const sizes=[[1280,636],[1920,996],[1107,1885],[1969,1023],[2560,1356],[3840,2076],[2160,3756],[7680,4236],[1440,2476]];

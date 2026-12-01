@@ -65,6 +65,7 @@ function fitAt(w, p, needUnder) {
     if (w.maximizeMode) w.setMaximize(false, false);
     if (w.tile) w.tile = null;
     var s = current(w), free = s ? s.free : copy(w.frameGeometry);
+    if (free) usual[idOf(w)] = free;
     w.frameGeometry = best;
     remember(w, { path: [], placed: best, free: free, filled: true });
     return true;
