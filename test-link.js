@@ -61,4 +61,6 @@ drag(f1,[[100,50,90,40]],{cancel:true});drag(f1,[[300,300,400,300]],{move:true})
 const z=W(100,50,400,300,{resourceClass:'zoom'});drag(z,[[100,50,463,377]]);assert.deepEqual(G(z),[100,50,463,377]);
 reset();o=W(0,0,1108,600,{minSize:{width:0,height:350}});b=W(0,600,1108,1200);drag(b,[[0,200,1108,1600]]);assert.ok(on(G(b)[1],'y')&&G(b)[1]>=350);assert.equal(G(o)[3],G(b)[1]); // 最小で止まるときも線の上
 drag(b,[[0,30,1108,1770]]);assert.equal(o.minimized,true);assert.deepEqual(G(b),[0,0,1108,1800]);
+reset();hidden=[];const r1=W(0,0,300,300),r2=W(0,0,300,300),r3=W(0,0,300,300,{skipTaskbar:true}),r4=W(0,0,300,300,{desktops:[{}]}),r5=W(0,0,300,300);[r5].forEach(w=>w._m=true);[r1,r2,r3,r4].forEach(w=>w.minimized=true);
+restoreLast();assert.deepEqual([r1.minimized,r2.minimized,workspace.activeWindow===r2],[true,false,true]);r2.minimized=true;r1.minimized=false;r1.minimized=true;restoreLast();assert.equal(r1.minimized,false);restoreLast();assert.equal(r2.minimized,false);restoreLast();assert.equal(r5.minimized,false);restoreLast();assert.deepEqual([r3.minimized,r4.minimized],[true,true]);
 console.log('連動も合格');
