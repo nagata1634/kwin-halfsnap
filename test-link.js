@@ -1,5 +1,5 @@
 const fs=require('fs'),assert=require('assert');
-let cfg={};global.readConfig=(k,d)=>k in cfg?cfg[k]:d;global.KWin={MaximizeArea:2};global.registerShortcut=()=>{};
+let cfg={GridResize:false};global.readConfig=(k,d)=>k in cfg?cfg[k]:d;global.KWin={MaximizeArea:2};global.registerShortcut=()=>{};
 const sig=()=>{const f=[];return{connect:x=>f.push(x),emit:(...a)=>f.forEach(x=>x(...a))}};
 let timers=[];global.QTimer=function(){this.timeout=sig();this.start=()=>timers.push(this)};const settle=()=>{const t=timers;timers=[];t.forEach(x=>x.timeout.emit())};
 const out={name:'S'},desk={},stack=[];
@@ -53,4 +53,12 @@ reset();W(0,0,1108,1800);const full=W(50,50,400,300);workspace.activeWindow=full
 reset();o=W(0,0,600,700);b=W(0,700,1108,1100);const cm=W(620,50,300,300,{move:false});workspace.activeWindow=cm;workspace.cursorPos={x:700,y:60};
 cm.move=true;cm.interactiveMoveResizeStarted.emit();cm.interactiveMoveResizeFinished.emit();cm.move=false;press('L');assert.deepEqual(G(cm),[600,0,508,700]);press('D');assert.ok(G(cm)[1]>700&&G(cm)[2]===1108);
 cm.frameGeometry={x:620,y:50,width:300,height:300};timers.forEach(t=>t.timeout.emit());timers=[];cm.frameGeometry={x:621,y:90,width:300,height:300};press('L');assert.equal(G(cm)[0],0); // 運んでいなければ普通の半分
+// マス目に揃える（連動ごと）。読み直して GridResize を有効に
+cfg={};(0,eval)(src);reset();const ln=linesOf(workspace.clientArea(),'S');const on=(v,a)=>ln[a].some(x=>Math.abs(x-v)<1);
+o=W(0,0,1108,600);b=W(0,600,1108,1200);drag(b,[[0,413,1108,1387]]);assert.ok(on(G(b)[1],'y'),G(b));assert.equal(G(o)[1]+G(o)[3],G(b)[1]);assert.equal(G(b)[1]+G(b)[3],1800);
+const f1=W(100,50,400,300);reset();stack.push(f1);drag(f1,[[100,50,463,377]]);assert.ok(on(100+G(f1)[2],'x')&&on(50+G(f1)[3],'y'));assert.deepEqual(G(f1).slice(0,2),[100,50]); // 1 枚でも、動かした端だけ
+drag(f1,[[100,50,90,40]],{cancel:true});drag(f1,[[300,300,400,300]],{move:true});assert.deepEqual(G(f1),[300,300,400,300]); // 移動は揃えない
+const z=W(100,50,400,300,{resourceClass:'zoom'});drag(z,[[100,50,463,377]]);assert.deepEqual(G(z),[100,50,463,377]);
+reset();o=W(0,0,1108,600,{minSize:{width:0,height:350}});b=W(0,600,1108,1200);drag(b,[[0,200,1108,1600]]);assert.ok(on(G(b)[1],'y')&&G(b)[1]>=350);assert.equal(G(o)[3],G(b)[1]); // 最小で止まるときも線の上
+drag(b,[[0,30,1108,1770]]);assert.equal(o.minimized,true);assert.deepEqual(G(b),[0,0,1108,1800]);
 console.log('連動も合格');

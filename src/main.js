@@ -132,7 +132,7 @@ function fitsGrid(path, box, name) {
 /** これ以上小さくできないので最小化する。ほかに見えている窓があるときだけ */
 function putAway(w, s) {
     if (!w.minimizable || LINK_SKIP.test(String(w.resourceClass || "") + " " + String(w.resourceName || ""))) return;
-    var others = workspace.stackingOrder.some(function (o) { return idOf(o) !== idOf(w) && shownOn(o, w.output); });
+    var others = workspace.stackingOrder.some(function (o) { return idOf(o) !== idOf(w) && shownOn(o, w.output) && !o.keepBelow && !o.skipTaskbar; });
     if (!others) return;
     w.minimized = true;
     reopened[idOf(w)] = usualRect(w);

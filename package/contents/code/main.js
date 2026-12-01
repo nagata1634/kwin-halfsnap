@@ -184,7 +184,7 @@ function fitsGrid(path, box, name) {
 /** これ以上小さくできないので最小化する。ほかに見えている窓があるときだけ */
 function putAway(w, s) {
     if (!w.minimizable || LINK_SKIP.test(String(w.resourceClass || "") + " " + String(w.resourceName || ""))) return;
-    var others = workspace.stackingOrder.some(function (o) { return idOf(o) !== idOf(w) && shownOn(o, w.output); });
+    var others = workspace.stackingOrder.some(function (o) { return idOf(o) !== idOf(w) && shownOn(o, w.output) && !o.keepBelow && !o.skipTaskbar; });
     if (!others) return;
     w.minimized = true;
     reopened[idOf(w)] = usualRect(w);
@@ -361,6 +361,8 @@ var LINK_BAR_W = 120;   // 左右に並べたときの、帯とみなす幅
 var LINK_TOUCH = 6;     // 付いているとみなす差
 var LINK_SETTLE = 250;  // 離した後、窓が実際の大きさに落ち着くのを待つ時間（ミリ秒）
 var LINK_SKIP = new RegExp(String(readConfig("LinkSkip", "zoom") || "^$"), "i");
+var LINK_ON = !!readConfig("Link", true) && String(readConfig("Link", true)) !== "false";
+var GRID_ON = !!readConfig("GridResize", true) && String(readConfig("GridResize", true)) !== "false"; // 手で変えた端をマス目の線に揃える
 var EDGES = {
     top: { axis: "y", size: "height", side: "low" }, bottom: { axis: "y", size: "height", side: "high" },
     left: { axis: "x", size: "width", side: "low" }, right: { axis: "x", size: "width", side: "high" }
@@ -385,7 +387,7 @@ function linkCandidates(w, start) {
         var me = idOf(o) === idOf(w), g = me ? start : copy(o.frameGeometry); // 動かしている窓は、つかむ前の形で見る
         var shown = visibleArea(g, covers) >= g.width * g.height * FIT_HIDDEN;
         covers.push(g);
-        if (!me && shown && linkable(o) && o.minimizable) out.push(o);
+        if (!me && shown && linkable(o) && o.minimizable && !o.keepBelow && !o.skipTaskbar) out.push(o);
     });
     return out;
 }
@@ -424,7 +426,7 @@ function linkStep(w, now) {
     if (!l) return;
     Object.keys(EDGES).forEach(function (e) {
         // 動いた辺だけ（一度組んだ相手は離すまで変えない）
-        if (!(e in l.groups) && Math.abs(edgeAt(now, e) - edgeAt(l.start, e)) > 1) l.groups[e] = groupOf(w, l.start, e);
+        if (!(e in l.groups) && Math.abs(edgeAt(now, e) - edgeAt(l.start, e)) > 1) l.groups[e] = LINK_ON ? groupOf(w, l.start, e) : [];
         (l.groups[e] || []).filter(alive).forEach(function (m) { m.window.frameGeometry = rectAt(m, edgeAt(now, e)); });
     });
 }
@@ -434,22 +436,30 @@ function linkEnd(w) {
     delete linking[idOf(w)];
     if (w.deleted) return;
     var g = copy(w.frameGeometry), fixed = false; // Esc で取り消したときは元の形なので、相手も元へ戻る
+    var lines = linesOf(workspace.clientArea(KWin.MaximizeArea, w.output, workspace.currentDesktop), w.output.name);
     Object.keys(l.groups).forEach(function (e) {
         var k = EDGES[e], at = edgeAt(g, e), group = l.groups[e].filter(alive), gone = [], stay = [];
-        group.forEach(function (m) { (roomOf(m, at) <= barOf(m) ? gone : stay).push(m); });
+        var moved = Math.abs(at - edgeAt(l.start, e)) > 1;
+        if (moved) group.forEach(function (m) { (roomOf(m, at) <= barOf(m) ? gone : stay).push(m); }); else stay = group;
         gone.forEach(function (m) {
             m.window.minimized = true;
             reopened[idOf(m.window)] = usual[idOf(m.window)] ? usualRect(m.window) : m.start; // 開き直したときの大きさ（最小化と同時に戻しても、窓が応じない）
         });
-        // 向かいが全部最小化したら、その分まで広がる（手前で止まる方に合わせる）
-        var facing = function (m) { return m.edge !== e; }, to = at;
-        var goneFacing = gone.filter(facing);
-        if (goneFacing.length && !stay.some(facing)) to = goneFacing.map(farOf).reduce(function (p, q) { return k.side === "low" ? Math.max(p, q) : Math.min(p, q); });
-        // 残る窓の最小で止まる所まで、境目を戻す
+        // 残る窓と自分の最小で、境目を置ける範囲
+        var lo = -Infinity, hi = Infinity, own = Math.max(k.axis === "y" ? MIN_H : MIN_W, (w.minSize || {})[k.size] || 0), opp = edgeAt(g, OPPOSITE[e]);
+        if (k.side === "low") hi = opp - own; else lo = opp + own;
         stay.forEach(function (m) {
-            if (EDGES[m.edge].side === "low") to = Math.min(to, farOf(m) - minOf(m)); else to = Math.max(to, farOf(m) + minOf(m));
+            if (EDGES[m.edge].side === "low") hi = Math.min(hi, farOf(m) - minOf(m)); else lo = Math.max(lo, farOf(m) + minOf(m));
         });
-        stay.forEach(function (m) { m.window.frameGeometry = rectAt(m, to); });
+        var facing = function (m) { return m.edge !== e; }, to = at, goneFacing = gone.filter(facing);
+        if (goneFacing.length && !stay.some(facing)) { // 向かいが全部最小化したら、その分まで広がる（手前で止まる方に合わせる）
+            to = goneFacing.map(farOf).reduce(function (p, q) { return k.side === "low" ? Math.max(p, q) : Math.min(p, q); });
+        } else if (moved && GRID_ON) {
+            var ok = lines[k.axis].filter(function (v) { return v >= lo - 1 && v <= hi + 1; });
+            if (ok.length) to = ok.reduce(function (p, q) { return Math.abs(q - at) < Math.abs(p - at) ? q : p; });
+            else if (lo <= hi) to = Math.max(lo, Math.min(hi, at));
+        } else if (moved && lo <= hi) to = Math.max(lo, Math.min(hi, at));
+        stay.forEach(function (m) { m.window.frameGeometry = moved ? rectAt(m, to) : m.start; });
         if (Math.abs(to - at) < 1) return;
         fixed = true;
         if (k.side === "low") { g[k.size] += g[k.axis] - to; g[k.axis] = to; } else g[k.size] = to - g[k.axis];
@@ -474,7 +484,7 @@ function linkWatch(w) {
         t.start();
     });
 }
-if (readConfig("Link", true)) {
+if (LINK_ON || GRID_ON) {
     workspace.windowList().forEach(linkWatch);
     workspace.windowAdded.connect(linkWatch);
     workspace.windowRemoved.connect(function (w) { delete linking[idOf(w)]; });

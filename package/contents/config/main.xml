@@ -5,6 +5,8 @@
     <entry name="Reserve" type="String"><default></default></entry>
     <!-- 境目の連動。LinkSkip は連動させないアプリ（正規表現） -->
     <entry name="Link" type="Bool"><default>true</default></entry>
+    <!-- 手で大きさを変えた端を、離したときマス目の線に揃える -->
+    <entry name="GridResize" type="Bool"><default>true</default></entry>
     <entry name="LinkSkip" type="String"><default>zoom</default></entry>
   </group>
 </kcfg>
