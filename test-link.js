@@ -1,0 +1,41 @@
+const fs=require('fs'),assert=require('assert');
+let cfg={};global.readConfig=(k,d)=>k in cfg?cfg[k]:d;global.KWin={MaximizeArea:2};global.registerShortcut=()=>{};
+const sig=()=>{const f=[];return{connect:x=>f.push(x),emit:(...a)=>f.forEach(x=>x(...a))}};
+let timers=[];global.QTimer=function(){this.timeout=sig();this.start=()=>timers.push(this)};const settle=()=>{const t=timers;timers=[];t.forEach(x=>x.timeout.emit())};
+const out={name:'S'},desk={},stack=[];
+global.workspace={currentDesktop:desk,currentActivity:'a',screens:[out],get stackingOrder(){return stack},windowList:()=>stack,windowAdded:sig(),windowRemoved:sig(),clientArea:()=>({x:0,y:0,width:1108,height:1800})};
+let n=0;const W=(x,y,w,h,o={})=>{let g={x,y,width:w,height:h};const r={internalId:'w'+(++n),normalWindow:true,fullScreen:false,_m:false,get minimized(){return this._m},set minimized(v){if(v!==this._m){this._m=v;this.minimizedChanged.emit()}},minimizedChanged:sig(),maximizeMode:0,resizeable:true,minimizable:true,moveable:true,deleted:false,resourceClass:'app',resourceName:'app',minSize:{width:0,height:0},maxSize:{width:1e6,height:1e6},output:out,desktops:[desk],activities:[],resize:false,interactiveMoveResizeStarted:sig(),interactiveMoveResizeStepped:sig(),interactiveMoveResizeFinished:sig(),get frameGeometry(){return g},set frameGeometry(v){g={x:v.x,y:v.y,width:v.width,height:Math.max(v.height,0)}},};Object.assign(r,o);stack.push(r);workspace.windowAdded.emit(r);return r};
+const src=fs.readFileSync(__dirname+'/package/contents/code/main.js','utf8');(0,eval)(src);
+const G=w=>{const g=w.frameGeometry;return[g.x,g.y,g.width,g.height]};
+const drag=(w,steps,{cancel=false,move=false}={})=>{const s={...w.frameGeometry};w.resize=!move;w.interactiveMoveResizeStarted.emit();for(const g of steps){const r={x:g[0],y:g[1],width:g[2],height:g[3]};w.frameGeometry=r;w.interactiveMoveResizeStepped.emit(r)}if(cancel)w.frameGeometry=s;w.resize=false;w.interactiveMoveResizeFinished.emit();settle()};
+const reset=()=>{stack.length=0};
+// 上へ広げる → 上の窓が縮む。下へ縮める → 伸びる
+let o=W(0,27,1108,473),b=W(0,500,1108,900);drag(b,[[0,480,1108,920],[0,400,1108,1000]]);assert.deepEqual(G(o),[0,27,1108,373]);assert.deepEqual(G(b),[0,400,1108,1000]);
+drag(b,[[0,600,1108,800]]);assert.deepEqual(G(o),[0,27,1108,573]);
+// 逆: 上の窓の下端
+drag(o,[[0,27,1108,200]]);assert.deepEqual(G(b),[0,227,1108,1173]);
+// 帯まで → 最小化し、その分まで広がる。戻した大きさは始めの形
+drag(b,[[0,60,1108,1340]]);assert.equal(o.minimized,true);assert.deepEqual(G(b),[0,27,1108,1373]);o.minimized=false;assert.deepEqual(G(o),[0,27,1108,200]);o.frameGeometry={x:5,y:5,width:300,height:300};o.minimized=true;o.minimized=false;assert.deepEqual(G(o),[5,5,300,300]);o.minimized=true;
+drag(b,[[0,500,1108,900]]);assert.equal(o.minimized,true); // 縮めても勝手に戻らない
+// アプリの最小で止まり、行き過ぎた境目は戻る（帯まで届かない）
+reset();o=W(0,27,1108,473,{minSize:{width:0,height:300}});b=W(0,500,1108,900);drag(b,[[0,200,1108,1200]]);assert.deepEqual(G(o),[0,27,1108,300]);assert.deepEqual(G(b),[0,327,1108,1073]);assert.equal(o.minimized,false);
+drag(b,[[0,50,1108,1350]]);assert.equal(o.minimized,true);assert.deepEqual(G(b),[0,27,1108,1373]);
+// Esc で取り消し・移動・離れた窓・Zoom・全画面・別デスクトップ
+reset();o=W(0,27,1108,473);b=W(0,500,1108,900);drag(b,[[0,40,1108,1360]],{cancel:true});assert.deepEqual([G(o),o.minimized],[[0,27,1108,473],false]);
+drag(b,[[0,300,1108,900]],{move:true});assert.deepEqual(G(o),[0,27,1108,473]);
+for(const x of[{resourceClass:'zoom'},{resourceName:'Zoom Workplace'},{fullScreen:true},{minimized:true},{desktops:[{}]},{maximizeMode:3},{resizeable:false},{output:{name:'T'}}]){reset();o=W(0,27,1108,473,x);b=W(0,500,1108,900);drag(b,[[0,300,1108,1100]]);assert.deepEqual(G(o),[0,27,1108,473],JSON.stringify(Object.keys(x)))}
+reset();o=W(0,27,1108,473);b=W(0,500,1108,900,{resourceClass:'us.zoom.Zoom'});drag(b,[[0,300,1108,1100]]);assert.deepEqual(G(o),[0,27,1108,473]);
+reset();o=W(0,27,1108,460);b=W(0,500,1108,900);drag(b,[[0,300,1108,1100]]);assert.deepEqual(G(o),[0,27,1108,460]);
+// 1 枚だけ: 一番長く共有する窓。同じなら手前
+reset();let p=W(0,27,400,473),q=W(400,27,708,473);b=W(0,500,1108,900);drag(b,[[0,400,1108,1000]]);assert.deepEqual([G(p),G(q)],[[0,27,400,473],[400,27,708,373]]);
+reset();p=W(0,27,1108,473);q=W(0,27,1108,473);b=W(0,500,1108,900);drag(b,[[0,400,1108,1000]]);assert.deepEqual([G(p)[3],G(q)[3]],[473,373]);
+// 左右、角（2 辺）、帯
+reset();p=W(0,27,500,800);q=W(500,27,608,800);drag(q,[[300,27,808,800]]);assert.deepEqual(G(p),[0,27,300,800]);drag(p,[[0,27,700,800]]);assert.deepEqual(G(q),[700,27,408,800]);
+drag(p,[[0,27,1050,800]]);assert.equal(q.minimized,true);assert.deepEqual(G(p),[0,27,1108,800]);
+reset();o=W(300,27,808,473);p=W(0,500,300,900);b=W(300,500,808,900);drag(b,[[200,400,908,1000]]);assert.deepEqual([G(o),G(p)],[[300,27,808,373],[0,500,200,900]]);
+// 大きさの上限・途中で閉じた相手
+reset();o=W(0,27,1108,473,{maxSize:{width:1e6,height:500}});b=W(0,500,1108,900);drag(b,[[0,700,1108,700]]);assert.equal(G(o)[3],500);
+reset();o=W(0,27,1108,473);b=W(0,500,1108,900);b.resize=true;b.interactiveMoveResizeStarted.emit();b.interactiveMoveResizeStepped.emit({x:0,y:400,width:1108,height:1000});o.deleted=true;b.interactiveMoveResizeFinished.emit();settle();
+// 離した直後にまたつかんだら、前の後始末はしない
+reset();o=W(0,27,1108,473);b=W(0,500,1108,900);b.resize=true;b.interactiveMoveResizeStarted.emit();b.frameGeometry={x:0,y:50,width:1108,height:1350};b.interactiveMoveResizeStepped.emit(b.frameGeometry);b.interactiveMoveResizeFinished.emit();b.interactiveMoveResizeStarted.emit();settle();assert.equal(o.minimized,false);
+console.log('連動も合格');

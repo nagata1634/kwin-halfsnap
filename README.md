@@ -9,11 +9,13 @@ KWin（Plasma 6）の拡張。窓は自由に動かせるまま、キーで **�
 | `Meta+Shift+矢印` | 同じ大きさのまま隣へ。端なら隣の画面へ |
 | `Meta+Shift+Backspace` | 1 段戻す（最後は元の場所） |
 
+**境目の連動**: 端がぴったり付いた 2 枚は、片方の大きさを変えるともう片方も合わせて変わります。タブの帯だけになるまで縮めて離すと、相手を最小化して、その分まで広がります。移動では連動しません。連動させないアプリは設定 `LinkSkip`（はじめは zoom）、使わないときは `Link` を false に。
+
 境目は [koma](https://github.com/nagata1634/koma) のマス目に揃います。全画面表示の窓には触りません。
 
 入れ方: `kpackagetool6 -t KWin/Script -i package` のあと、システム設定の「KWin スクリプト」で有効に。ほかの機能が同じキーを使っていると、先にそちらを外す必要があります。自動で並べる拡張（HyprKwin など）と一緒に使うと、打ち消し合うことがあります。
 
-直すのは `src/main.js`。`./build.sh` が koma の `core/grid.js` を写して `package/` を作ります。試験: `node test.js`
+直すのは `src/main.js`。`./build.sh` が koma の `core/grid.js` を写して `package/` を作ります。試験: `node test.js`・`node test-link.js`
 
 許諾: MIT
 

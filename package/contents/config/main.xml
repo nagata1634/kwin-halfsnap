@@ -3,5 +3,8 @@
   <group name="">
     <!-- 駒のために空ける列・行: "DP-8=R2, DP-7=B1" -->
     <entry name="Reserve" type="String"><default></default></entry>
+    <!-- 境目の連動。LinkSkip は連動させないアプリ（正規表現） -->
+    <entry name="Link" type="Bool"><default>true</default></entry>
+    <entry name="LinkSkip" type="String"><default>zoom</default></entry>
   </group>
 </kcfg>
