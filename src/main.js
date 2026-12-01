@@ -6,6 +6,7 @@ var LOW = { x: "L", y: "U" }, HIGH = { x: "R", y: "D" };
 var MIN_COLS = 2, MIN_ROWS = 1, MIN_W = 224, MIN_H = 112, SLACK = 4; // 一番小さいのはウィジェットの最小（2×1 マス）
 var SETTLE = 500; // 窓が頼んだ大きさに落ち着くのを待つ時間（ミリ秒）
 var restUntil = 0;
+var away = null; // 矢印で最小化したばかりの窓 { window, rect, path, free, by, at }。ほかの窓を選ぶまで、↑ で戻せる
 var usual = {};   // 寄せる前の、ふだんの形（最小化した窓を開き直すとき）
 var reopened = {}; // 開き直したときに戻す形
 var carried = {}; // マウスで運んだ窓（次の矢印で、運んだ先の空きに収める）
@@ -112,7 +113,9 @@ function fitApp(w, r, path, box) {
 }
 
 function press(d) {
+    if (away && d === "U" && comeBack()) return;
     if (Date.now() < restUntil) return;
+    away = null;
     var w = workspace.activeWindow;
     if (!usable(w)) return;
     var s = current(w), box = workspace.clientArea(KWin.MaximizeArea, w.output, workspace.currentDesktop);
@@ -129,9 +132,9 @@ function press(d) {
         return place(w, s.path.slice(0, i).concat(s.path.slice(i + 1)), s.free);
     }
     var next = s.path.concat(d);
-    if (!fitsGrid(next, box, w.output.name)) return putAway(w, s);
+    if (!fitsGrid(next, box, w.output.name)) return putAway(w, s, d);
     // アプリがそれ以上縮まず、押しても変わらないところまで来たら最小化
-    if (near(fitApp(w, rectOf(next, box, w.output.name), next, box), fitApp(w, rectOf(s.path, box, w.output.name), s.path, box))) return putAway(w, s);
+    if (near(fitApp(w, rectOf(next, box, w.output.name), next, box), fitApp(w, rectOf(s.path, box, w.output.name), s.path, box))) return putAway(w, s, d);
     place(w, next, s.free);
 }
 /** 割った先がウィジェットの最小（2×1 マス）以上か */
@@ -140,10 +143,11 @@ function fitsGrid(path, box, name) {
     return !!r && (!g || (r.width >= g.cell * MIN_COLS - 1 && r.height >= g.cell * MIN_ROWS - 1));
 }
 /** これ以上小さくできないので最小化する。ほかに見えている窓があるときだけ */
-function putAway(w, s) {
+function putAway(w, s, d) {
     if (!w.minimizable || LINK_SKIP.test(String(w.resourceClass || "") + " " + String(w.resourceName || ""))) return;
     var others = workspace.stackingOrder.some(function (o) { return idOf(o) !== idOf(w) && shownOn(o, w.output) && !o.keepBelow && !o.skipTaskbar; });
     if (!others) return;
+    away = { window: w, rect: copy(w.frameGeometry), path: s.path, free: s.free, by: d, at: Date.now() };
     w.minimized = true;
     reopened[idOf(w)] = usualRect(w);
     restUntil = Date.now() + 800; // 押し続けた勢いで、次の窓まで動かさない
@@ -156,6 +160,22 @@ function usualRect(w) {
     var x = u && !big ? u.x : box.x + (box.width - width) / 2, y = u && !big ? u.y : box.y + (box.height - height) / 2;
     return { x: Math.max(box.x, Math.min(x, box.x + box.width - width)), y: Math.max(box.y, Math.min(y, box.y + box.height - height)), width: width, height: height };
 }
+/** 最小化したばかりの窓を、消える直前の形で戻す。↑ を押し続けて消したときは、その勢いでは戻さない */
+function comeBack() {
+    var a = away, w = a.window;
+    if (w.deleted || !w.minimized) { away = null; return false; }
+    if (a.by === "U" && Date.now() < restUntil) return true;
+    away = null;
+    reopened[idOf(w)] = a.rect;
+    w.minimized = false;
+    workspace.activeWindow = w;
+    remember(w, { path: a.path, placed: a.rect, free: a.free });
+    return true;
+}
+// 最小化した直後に KWin が自動で選ぶ窓は数えない。その後に本人が選んだら、↑ はその窓のもの
+workspace.windowActivated.connect(function (w) {
+    if (away && w && idOf(w) !== idOf(away.window) && Date.now() - away.at > 400) away = null;
+});
 /** 1 段戻す。全画面からは、寄せる前の形へ */
 function back() {
     var w = workspace.activeWindow;
