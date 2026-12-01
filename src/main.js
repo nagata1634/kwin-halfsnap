@@ -4,7 +4,8 @@
 var AXIS = { L: "x", R: "x", U: "y", D: "y" };
 var LOW = { x: "L", y: "U" }, HIGH = { x: "R", y: "D" };
 var MAX_DEPTH = 4, MIN_W = 240, MIN_H = 140, SLACK = 4;
-var snapped = {}; // internalId → { path, placed: 置いた後の実際の形, free: 寄せる前の形 }
+var SETTLE = 500; // 窓が頼んだ大きさに落ち着くのを待つ時間（ミリ秒）
+var snapped = {}; // internalId → { path, placed: 置いた後の実際の形, free: 寄せる前の形, settling: 落ち着くのを待っている }
 
 /** 駒のために空ける列・行。設定は「DP-8=R2, DP-7=B1」（L・R＝列、T・B＝行） */
 function reserveOf(name) {
@@ -65,7 +66,8 @@ function usable(w) {
 }
 function current(w) {
     var s = snapped[idOf(w)];
-    return s && near(s.placed, w.frameGeometry) ? s : null;
+    // 頼んだ直後の frameGeometry はまだ前の形（Wayland では窓が応じてから変わる）。落ち着くまでは比べない
+    return s && (s.settling || near(s.placed, w.frameGeometry)) ? s : null;
 }
 function place(w, path, free, screen) {
     var box = workspace.clientArea(KWin.MaximizeArea, screen || w.output, workspace.currentDesktop);
@@ -74,7 +76,20 @@ function place(w, path, free, screen) {
     if (w.maximizeMode) w.setMaximize(false, false);
     if (w.tile) w.tile = null;
     w.frameGeometry = r;
-    snapped[idOf(w)] = { path: path, placed: copy(w.frameGeometry), free: free };
+    remember(w, { path: path, placed: r, free: free });
+}
+/** 置いた場所を覚える。落ち着いた後の実際の形（アプリの都合で少しずれる）を、後で手で動かされたかの目安にする */
+function remember(w, s) {
+    var id = idOf(w), t = new QTimer();
+    s.settling = t;
+    snapped[id] = s;
+    t.interval = SETTLE;
+    t.singleShot = true;
+    t.timeout.connect(function () {
+        s.settling = null;
+        if (snapped[id] === s && !w.deleted) s.placed = copy(w.frameGeometry);
+    });
+    t.start();
 }
 function bigEnough(w, r) {
     if (!r) return false;
@@ -88,7 +103,7 @@ function press(d) {
     var s = current(w), box = workspace.clientArea(KWin.MaximizeArea, w.output, workspace.currentDesktop);
     // 最大化してある窓も「全画面」から始める
     if (!s && near(box, w.frameGeometry)) s = { path: [], free: w.maximizeMode ? null : copy(w.frameGeometry) };
-    if (!s) return place(w, d === "U" ? [] : [d], copy(w.frameGeometry));
+    if (!s || s.filled) return place(w, d === "U" ? [] : [d], s ? s.free : copy(w.frameGeometry));
     var next = s.path.concat(d);
     if (next.length > MAX_DEPTH || !bigEnough(w, rectOf(next, box, w.output.name))) return;
     place(w, next, s.free);
@@ -108,7 +123,7 @@ function move(d) {
     if (!usable(w)) return;
     var s = current(w);
     // 自由な窓は、今までの「隣の画面へ」と同じ
-    if (!s) {
+    if (!s || s.filled) {
         var to = screenTowards(w.output, d);
         if (to) workspace.sendClientToScreen(w, to);
         return;
@@ -138,6 +153,12 @@ function screenTowards(from, d) {
     return best;
 }
 
+/** 手でつかんだ・別の操作で動かした窓は、落ち着く前でも自由な窓に戻す */
+function watchHand(w) {
+    if (w && w.normalWindow) w.interactiveMoveResizeStarted.connect(function () { delete snapped[idOf(w)]; });
+}
+workspace.windowList().forEach(watchHand);
+workspace.windowAdded.connect(watchHand);
 workspace.windowRemoved.connect(function (w) { delete snapped[idOf(w)]; });
 [["Up", "U", "上"], ["Down", "D", "下"], ["Left", "L", "左"], ["Right", "R", "右"]].forEach(function (k) {
     registerShortcut("Half Snap " + k[0], "半分寄せ: " + k[2] + "の半分へ（自由な窓の上は全画面）", "Meta+" + k[0], function () { press(k[1]); });

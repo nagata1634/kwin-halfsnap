@@ -38,4 +38,10 @@ reset();o=W(0,27,1108,473,{maxSize:{width:1e6,height:500}});b=W(0,500,1108,900);
 reset();o=W(0,27,1108,473);b=W(0,500,1108,900);b.resize=true;b.interactiveMoveResizeStarted.emit();b.interactiveMoveResizeStepped.emit({x:0,y:400,width:1108,height:1000});o.deleted=true;b.interactiveMoveResizeFinished.emit();settle();
 // 離した直後にまたつかんだら、前の後始末はしない
 reset();o=W(0,27,1108,473);b=W(0,500,1108,900);b.resize=true;b.interactiveMoveResizeStarted.emit();b.frameGeometry={x:0,y:50,width:1108,height:1350};b.interactiveMoveResizeStepped.emit(b.frameGeometry);b.interactiveMoveResizeFinished.emit();b.interactiveMoveResizeStarted.emit();settle();assert.equal(o.minimized,false);
+// 空きに収める（画像の形: 上に Konsole、左に Obsidian、下に Brave、右が空き。後ろに全面の窓）
+reset();let back_=W(0,0,1108,1800),top_=W(0,0,1108,200);o=W(0,200,600,500);b=W(0,700,1108,1100);const me=W(50,50,400,300);workspace.activeWindow=me;workspace.cursorPos={x:900,y:400};out.geometry={x:0,y:0,width:1108,height:1800};
+fit();assert.deepEqual(G(me),[600,200,508,500]);timers=[];
+workspace.cursorPos={x:100,y:300};fit();assert.deepEqual(G(me),[600,200,508,500]); // マウスの下が空きでなければ一番広い空き
+reset();const alone=W(50,50,400,300);workspace.activeWindow=alone;fit();assert.deepEqual(G(alone),[0,0,1108,1800]);
+reset();W(0,0,1108,1800);const full=W(50,50,400,300);workspace.activeWindow=full;fit();assert.deepEqual(G(full),[50,50,400,300]); // 空きが無ければ動かない
 console.log('連動も合格');

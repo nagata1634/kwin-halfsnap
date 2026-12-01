@@ -2,7 +2,7 @@ const fs=require('fs'),assert=require('assert');
 const keys={};let active,reserve='';global.readConfig=()=>reserve;const mk=(n,x,y,w,h)=>({name:n,geometry:{x,y,width:w,height:h}});
 const A=mk('DP-7',0,702,1969,1108),B=mk('DP-8',1969,0,1108,1969);const areas={'DP-7':{x:0,y:730,width:1969,height:1024},'DP-8':{x:1969,y:27,width:1108,height:1896}};
 const win=(o={})=>{let g={x:200,y:800,width:700,height:500};const w={internalId:'i'+Math.random(),normalWindow:true,fullScreen:false,minimized:false,resizeable:true,moveable:true,maximizeMode:0,tile:null,minSize:{width:100,height:100},get frameGeometry(){return g},set frameGeometry(v){g={...v}},get output(){return g.x>=1969?B:A},setMaximize(){this.maximizeMode=0},...{}};return Object.assign(w,o)};
-global.KWin={MaximizeArea:2};global.workspace={get activeWindow(){return active},currentDesktop:{},screens:[A,B],clientArea:(k,o)=>areas[o.name],windowRemoved:{connect(){}}};global.registerShortcut=(n,t,k,f)=>keys[k]=f;
+global.KWin={MaximizeArea:2};global.QTimer=function(){this.timeout={connect:f=>this.f=f};this.start=()=>this.f()};const nosig={connect(){}};global.workspace={windowList:()=>[],windowAdded:nosig,get activeWindow(){return active},currentDesktop:{},screens:[A,B],clientArea:(k,o)=>areas[o.name],windowRemoved:{connect(){}}};global.registerShortcut=(n,t,k,f)=>keys[k]=f;
 
 global.workspace.sendClientToScreen=(w,o)=>{w.frameGeometry={x:o.geometry.x+50,y:o.geometry.y+50,width:700,height:500}};
 (0,eval)(fs.readFileSync(__dirname+'/package/contents/code/main.js','utf8'));
