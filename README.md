@@ -22,7 +22,26 @@ KWin（Plasma 6）の拡張。窓は自由に動かせるまま、キーで **�
 
 入れ方: `kpackagetool6 -t KWin/Script -i package` のあと、システム設定の「KWin スクリプト」で有効に。ほかの機能が同じキーを使っていると、先にそちらを外す必要があります。自動で並べる拡張（HyprKwin など）と一緒に使うと、打ち消し合うことがあります。
 
-直すのは `src/main.js`。`./build.sh` が koma の `core/grid.js` を写して `package/` を作ります。試験: `node test.js`・`node test-link.js`
+## 作る・直す
+
+| ファイル | 役割 |
+|---|---|
+| `src/10-settings.js` | 設定と数字 |
+| `src/20-window.js` | 窓について尋ねる小さな関数 |
+| `src/30-path.js` | 「どちらの半分か」の並びと四角の計算 |
+| `src/40-place.js` | 置く・覚える |
+| `src/50-keys.js` | 矢印キー |
+| `src/60-fill.js` | 空いている所に収める |
+| `src/70-link.js` | 境目の連動 |
+| `src/80-restore.js` | 最小化した窓を戻す |
+
+`node build.mjs` が、これらと [koma](https://github.com/nagata1634/koma) の `core/grid.js`（隣のフォルダか `KOMA=`）を 1 つにまとめます。
+
+- `dist/readable.js` … 読みやすい版。`package/` に入るのはこちら
+- `dist/min.js` … 圧縮した版（`npm install` した esbuild が要る）。`node build.mjs --min` で `package/` に入る
+- 難読化はしません。誰でも読んで直せるようにするためです
+
+試験: `npm test`（圧縮した版は `TARGET=$PWD/dist/min.js npm test`）、`node build.mjs --check`
 
 許諾: MIT
 
