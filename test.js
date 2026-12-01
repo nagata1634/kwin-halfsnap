@@ -28,8 +28,8 @@ active=win();go('Right Left');assert.deepEqual(G(),full('DP-7'));
 const hide=(last)=>{clock+=1000;away=null;const w=win({minimizable:true,desktops:[],activities:[]});w.frameGeometry={x:2100,y:200,width:500,height:500};workspace.stackingOrder=[w,oth];active=w;go('Down');for(let i=0;i<12&&!w.minimized;i++)go(last);assert.equal(w.minimized,true);workspace.activeWindow;active=oth;activated(oth);return w};
 Object.defineProperty(workspace,'activeWindow',{get:()=>active,set:v=>active=v,configurable:true});
 let w=hide('Right');const small={...w.frameGeometry},o0={...oth.frameGeometry};clock+=100;go('Up');assert.equal(w.minimized,false);assert.equal(active,w);assert.deepEqual(reopened[w.internalId],small);assert.deepEqual(oth.frameGeometry,o0);assert.deepEqual(current(w).path[0],'D');
-w=hide('Right');clock+=5000;activated(w);go('Up');assert.equal(w.minimized,false); // 時間がたっても、選んでいなければ戻る
-w=hide('Right');clock+=1000;activated(oth);go('Up');assert.equal(w.minimized,true);assert.notDeepEqual(oth.frameGeometry,o0); // 選んだ後は、その窓
+w=hide('Right');clock+=700;activated(oth);clock+=5000;activated(w);go('Up');assert.equal(w.minimized,false); // 時間がたっても、選んでいなければ戻る
+w=hide('Right');clock+=1100;activated(oth);go('Up');assert.equal(w.minimized,true);assert.notDeepEqual(oth.frameGeometry,o0); // 選んだ後は、その窓
 clock+=1000;w=hide('Right');clock+=1000;go('Left');go('Up');assert.equal(w.minimized,true); // ほかの矢印を使った後も
 clock+=1000;w=hide('Up');clock+=100;go('Up');assert.equal(w.minimized,true);clock+=1000;go('Up');assert.equal(w.minimized,false);
 Date.now=real;workspace.stackingOrder=[];restUntil=0;away=null}

@@ -226,7 +226,7 @@ function comeBack() {
 }
 // 最小化した直後に KWin が自動で選ぶ窓は数えない。その後に本人が選んだら、↑ はその窓のもの
 workspace.windowActivated.connect(function (w) {
-    if (away && w && idOf(w) !== idOf(away.window) && Date.now() - away.at > 400) away = null;
+    if (away && w && idOf(w) !== idOf(away.window) && Date.now() - away.at > 1000) away = null; // マウスの下の窓が選ばれる設定では、少し遅れる
 });
 /** 1 段戻す。全画面からは、寄せる前の形へ */
 function back() {
