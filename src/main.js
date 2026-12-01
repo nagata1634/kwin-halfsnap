@@ -75,7 +75,7 @@ function current(w) {
 }
 function place(w, path, free, screen) {
     var box = workspace.clientArea(KWin.MaximizeArea, screen || w.output, workspace.currentDesktop);
-    var r = rectOf(path, box, (screen || w.output).name);
+    var r = fitApp(w, rectOf(path, box, (screen || w.output).name), path, box);
     if (!r) return;
     if (w.maximizeMode) w.setMaximize(false, false);
     if (w.tile) w.tile = null;
@@ -96,10 +96,19 @@ function remember(w, s) {
     });
     t.start();
 }
-function bigEnough(w, r) {
-    if (!r) return false;
-    var m = w.minSize || { width: 0, height: 0 };
-    return r.width >= Math.max(MIN_W, m.width) && r.height >= Math.max(MIN_H, m.height);
+/** アプリの最小より小さくしない。寄せた側の端は動かさず、反対側へはみ出させる */
+function fitApp(w, r, path, box) {
+    if (!r) return null;
+    var m = w.minSize || { width: 0, height: 0 }, out = copy(r);
+    [["x", "width"], ["y", "height"]].forEach(function (k) {
+        var need = Math.min(m[k[1]] || 0, box[k[1]]);
+        if (out[k[1]] >= need) return;
+        var last = path.filter(function (p) { return AXIS[p] === k[0]; }).pop();
+        if (last === HIGH[k[0]]) out[k[0]] -= need - out[k[1]];
+        out[k[1]] = need;
+        out[k[0]] = Math.max(box[k[0]], Math.min(out[k[0]], box[k[0]] + box[k[1]] - need));
+    });
+    return out;
 }
 
 function press(d) {
@@ -121,7 +130,8 @@ function press(d) {
     }
     var next = s.path.concat(d);
     if (!fitsGrid(next, box, w.output.name)) return putAway(w, s);
-    if (!bigEnough(w, rectOf(next, box, w.output.name))) return; // アプリがそれ以上縮まない
+    // アプリがそれ以上縮まず、押しても変わらないところまで来たら最小化
+    if (near(fitApp(w, rectOf(next, box, w.output.name), next, box), fitApp(w, rectOf(s.path, box, w.output.name), s.path, box))) return putAway(w, s);
     place(w, next, s.free);
 }
 /** 割った先がウィジェットの最小（2×1 マス）以上か */
@@ -173,7 +183,6 @@ function move(d) {
     // 隣の画面では、手前の端から入る
     var ax = AXIS[d], entry = d === HIGH[ax] ? LOW[ax] : HIGH[ax];
     var path = s.path.map(function (p) { return AXIS[p] === ax ? entry : p; });
-    if (!bigEnough(w, rectOf(path, workspace.clientArea(KWin.MaximizeArea, o, workspace.currentDesktop), o.name))) return;
     place(w, path, s.free, o);
 }
 function screenTowards(from, d) {

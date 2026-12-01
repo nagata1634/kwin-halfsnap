@@ -14,7 +14,9 @@ active=win();go('Left Shift+Right Shift+Right');assert.equal(active.output,B);as
 active=win();go('Shift+Right');assert.equal(active.output,B); // 自由な窓は隣の画面へ
 active=win();go('Left');active.frameGeometry={x:50,y:760,width:985,height:900};go('Right');assert.equal(sum(G()),1969);
 active=win({fullScreen:true});go('Up');assert.equal(G().x,200);
-active=win({minSize:{width:934,height:372}});go('Left');const l={...G()};go('Left');assert.deepEqual(G(),l);
+{const oth=win({desktops:[],activities:[]});active=win({minSize:{width:360,height:294},minimizable:true,desktops:[],activities:[]});workspace.stackingOrder=[active,oth];
+go('Down Right Down');assert.ok(G().height>=294&&Math.abs(G().y+G().height-1754)<1,JSON.stringify(G()));for(let i=0;i<4&&!active.minimized;i++)go('Down');assert.equal(active.minimized,true);restUntil=0;
+active=win({minSize:{width:560,height:80},minimizable:true,desktops:[],activities:[]});active.frameGeometry={x:2000,y:300,width:600,height:400};oth.frameGeometry={x:2000,y:30,width:300,height:300};workspace.stackingOrder=[active,oth];go('Down Right');assert.equal(active.minimized,false);assert.deepEqual([G().width,Math.round(sum(G()))],[560,3077]);go('Left');assert.equal(G().width,1108);go('Right');go('Right');assert.equal(active.minimized,true);restUntil=0;workspace.stackingOrder=[]}
 active=win({maximizeMode:3});active.frameGeometry=areas['DP-7'];go('Down');assert.equal(G().y+G().height,1754);
 active=win({minimizable:true,desktops:[],activities:[]});active.frameGeometry={x:2100,y:200,width:500,height:500};for(let i=0;i<12;i++)go('Down');assert.equal(active.minimized,false); // ほかに窓が無ければ最小化しない
 const cell=grid(areas['DP-8']).cell;assert.ok(G().height>=cell&&G().height<2*cell,JSON.stringify(G()));const last={...G()};go('Left');assert.ok(G().width>=2*cell);go('Left Left Left');assert.equal(active.minimized,false);assert.ok(G().width>=2*cell-1);
