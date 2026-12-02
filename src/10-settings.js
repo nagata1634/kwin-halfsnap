@@ -7,6 +7,8 @@ var MIN_HEIGHT = 112;
 var SLACK = 4; // 同じ形とみなす差
 var TOUCH = 6; // 端が付いているとみなす差
 var MIN_SHARED = 40; // 境目を共有しているとみなす長さ
+var RATIOS = [1 / 3, 1 / 2, 2 / 3]; // 手で動かした境目が吸い付く比率（コマのマス目の数に対する）
+var RATIO_PULL = 48; // この距離より近ければ比率の線に吸い付く
 var TAB_BAR_HEIGHT = 44; // タブの帯だけの高さ（これ以下まで縮めたら最小化）
 var TAB_BAR_WIDTH = 120; // 左右に並べたときの、帯とみなす幅
 var VISIBLE_RATIO = 0.5; // 見えている割合がこれより小さい窓は、無いものとして考える
@@ -23,6 +25,19 @@ function isOn(name) {
 var LINK_ON = isOn("Link"); // 境目の連動
 var GRID_ON = isOn("GridResize"); // 手で変えた端をマス目に揃える
 var SKIP = new RegExp(String(readConfig("LinkSkip", "zoom") || "^$"), "i"); // 連動・最小化をしないアプリ
+
+/** 画面ごとに決めた列・行の数（koma の土台と同じ設定「1108x1969=9x16」。koma grid が両方に書く）。無ければ自動 */
+function fixedFor(screenName) {
+    var spec = String(readConfig("Grids", "") || "");
+    if (!spec) return null;
+    var outputs = workspace.screens || [];
+    for (var i = 0; i < outputs.length; i++) {
+        if (outputs[i].name !== screenName) continue;
+        var g = outputs[i].geometry;
+        return fixedOf(spec, Math.round(g.width), Math.round(g.height));
+    }
+    return null;
+}
 
 /** 駒のために空ける列・行。設定は「DP-8=R2, DP-7=B1」（L・R＝列、T・B＝行） */
 function reserveOf(screenName) {

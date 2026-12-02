@@ -167,6 +167,9 @@ function settledLine(win, rect, edge, at, gone, stay) {
     }
     var limit = allowedRange(win, rect, edge, stay);
     if (limit.low > limit.high) return at;
+    // 隣の窓と分け合う境目は、1/3・1/2・2/3 の線の近くで離したらその線に合わせる（2026-12-02 本人）
+    var ratio = stay.length ? ratioLine(workAreaOf(win.output), win.output.name, EDGES[edge].axis, at, limit) : null;
+    if (ratio !== null) return ratio;
     if (GRID_ON) {
         var lines = linesOf(workAreaOf(win.output), win.output.name)[EDGES[edge].axis].filter(function (line) {
             return line >= limit.low - 1 && line <= limit.high + 1;
@@ -178,6 +181,27 @@ function settledLine(win, rect, edge, at, gone, stay) {
         }
     }
     return clamp(at, limit.low, limit.high);
+}
+/**
+ * at に近い比率の線。コマのマス目の線の上で、1/3・1/2・2/3 にあたる線を選ぶ（マス目が奇数なら 1/2 は両隣）。
+ * マス目を使わない設定なら、画面の広さの比率。近くに無ければ null
+ */
+function ratioLine(box, screenName, axis, at, limit) {
+    var candidates = [];
+    if (GRID_ON) {
+        var lines = linesOf(box, screenName)[axis], count = lines.length - 1;
+        RATIOS.forEach(function (ratio) {
+            candidates.push(lines[Math.floor(count * ratio)], lines[Math.ceil(count * ratio)]);
+        });
+    } else {
+        RATIOS.forEach(function (ratio) { candidates.push(Math.round(box[axis] + box[SIZE[axis]] * ratio)); });
+    }
+    var best = null;
+    candidates.forEach(function (line) {
+        if (line === undefined || line < limit.low - 1 || line > limit.high + 1 || Math.abs(line - at) > RATIO_PULL) return;
+        if (best === null || Math.abs(line - at) < Math.abs(best - at)) best = line;
+    });
+    return best;
 }
 /** 自分と残る窓がアプリの最小を割らずに、境目を置ける範囲 */
 function allowedRange(win, rect, edge, stay) {

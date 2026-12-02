@@ -11,10 +11,28 @@ function area(a) {
     return { x: Math.floor(a.x), y: Math.floor(a.y), width: Math.floor(a.width), height: Math.floor(a.height) };
 }
 
-/** 1 マスの大きさと列・行の数。112〜152 のうち余りが一番少ないもの（同じなら 128 に近い方）。狭すぎれば null */
-function grid(box) {
+/**
+ * 画面ごとに決めた列・行の数。書き方は「1108x1969=9x16, 1969x1108=16x8」（画面全体の大きさ=列x行）。
+ * 大きさは 3 まで違っても同じ画面とみなす（倍率 1.3 だと 1107.69 を 1107 とも 1108 とも答えるため）。合う物が無ければ null
+ */
+function fixedOf(spec, width, height) {
+    var found = null;
+    String(spec || "").split(",").forEach(function (item) {
+        var m = /^\s*(\d+)x(\d+)\s*=\s*(\d+)x(\d+)\s*$/.exec(item);
+        if (!m || found) return;
+        if (Math.abs(Number(m[1]) - width) <= 3 && Math.abs(Number(m[2]) - height) <= 3)
+            found = { cols: Number(m[3]), rows: Number(m[4]) };
+    });
+    return found && found.cols >= 2 && found.rows >= 1 && found.cols < 100 && found.rows < 100 ? found : null;
+}
+
+/** 1 マスの大きさと列・行の数。数が決めてあれば（fixed）それに従う。無ければ 112〜152 のうち余りが一番少ないもの（同じなら 128 に近い方）。狭すぎれば null */
+function grid(box, fixed) {
     var a = area(box), best = null;
-    for (var c = 112; c <= 152; c += 8) {
+    var size = fixed ? Math.floor(Math.min(a.width / fixed.cols, a.height / fixed.rows)) : 0;
+    if (size >= 48) best = { cell: size, cols: fixed.cols, rows: fixed.rows };
+    // 決めた数が無い（または狭すぎて 1 マスが 48 未満）ときだけ自動で選ぶ
+    for (var c = 112; c <= 152 && !(size >= 48); c += 8) {
         var cols = Math.floor(a.width / c), rows = Math.floor(a.height / c);
         if (cols < 2 || rows < 1) continue;
         var score = 1 - cols * rows * c * c / (a.width * a.height) + Math.abs(c - 128) / 2000;
@@ -54,6 +72,50 @@ function firstFree(g, items, w, h) {
     return null;
 }
 
+/** 駒の大きさは 7 種だけ（自由な大きさは認めない。崩れを減らすため。2026-12-02 本人） */
+var SIZES = [
+    { name: "tiny", w: 1, h: 1 },
+    { name: "small", w: 2, h: 2 },
+    { name: "medium", w: 4, h: 2 },
+    { name: "large", w: 4, h: 4 },
+    { name: "wide", w: 6, h: 2 },
+    { name: "tall", w: 2, h: 4 },
+    { name: "huge", w: 6, h: 4 }
+];
+
+/**
+ * w×h マスに一番近い種類。画面に入り、駒が使えると言った大きさ（allowed: ["4x2", …]。無ければ全部）だけから選ぶ。
+ * 同じ近さなら小さい方。選べるものが無ければ、画面に入る一番小さい種類
+ */
+function nearestSize(w, h, cols, rows, allowed) {
+    var ok = function (s) { return !allowed || !allowed.length || allowed.indexOf(s.w + "x" + s.h) >= 0; };
+    var best = null;
+    SIZES.forEach(function (s) {
+        if (s.w > cols || s.h > rows || !ok(s)) return;
+        var d = Math.abs(s.w - w) + Math.abs(s.h - h), area = s.w * s.h;
+        if (!best || d < best.d || (d === best.d && area < best.area)) best = { name: s.name, w: s.w, h: s.h, d: d, area: area };
+    });
+    if (best) return { name: best.name, w: best.w, h: best.h };
+    return allowed && allowed.length ? nearestSize(w, h, cols, rows, null) : { name: "tiny", w: 1, h: 1 };
+}
+
+/** 7 種の名前に当たる "WxH" だけを残す（駒の情報ファイルの X-Koma.sizes を読むとき） */
+function knownSizes(list) {
+    return (list || []).filter(function (x) { return SIZES.some(function (s) { return s.w + "x" + s.h === x; }); });
+}
+
+/** 駒の中から、自分の箱の大きさ（px）でどの種類か見分ける。縦横の比と、正方形なら広さで */
+function sizeName(width, height) {
+    if (!(width > 0 && height > 0)) return "small";
+    var r = width / height;
+    if (r >= 2.6) return "wide";
+    if (r >= 1.8) return "medium";
+    if (r >= 1.25) return "huge";
+    if (r <= 0.75) return "tall";
+    var m = Math.min(width, height);
+    return m < 165 ? "tiny" : m < 350 ? "small" : "large";
+}
+
 // ======== src/10-settings.js ========
 // 設定と、動きを決める数字。
 
@@ -64,6 +126,8 @@ var MIN_HEIGHT = 112;
 var SLACK = 4; // 同じ形とみなす差
 var TOUCH = 6; // 端が付いているとみなす差
 var MIN_SHARED = 40; // 境目を共有しているとみなす長さ
+var RATIOS = [1 / 3, 1 / 2, 2 / 3]; // 手で動かした境目が吸い付く比率（コマのマス目の数に対する）
+var RATIO_PULL = 48; // この距離より近ければ比率の線に吸い付く
 var TAB_BAR_HEIGHT = 44; // タブの帯だけの高さ（これ以下まで縮めたら最小化）
 var TAB_BAR_WIDTH = 120; // 左右に並べたときの、帯とみなす幅
 var VISIBLE_RATIO = 0.5; // 見えている割合がこれより小さい窓は、無いものとして考える
@@ -80,6 +144,19 @@ function isOn(name) {
 var LINK_ON = isOn("Link"); // 境目の連動
 var GRID_ON = isOn("GridResize"); // 手で変えた端をマス目に揃える
 var SKIP = new RegExp(String(readConfig("LinkSkip", "zoom") || "^$"), "i"); // 連動・最小化をしないアプリ
+
+/** 画面ごとに決めた列・行の数（koma の土台と同じ設定「1108x1969=9x16」。koma grid が両方に書く）。無ければ自動 */
+function fixedFor(screenName) {
+    var spec = String(readConfig("Grids", "") || "");
+    if (!spec) return null;
+    var outputs = workspace.screens || [];
+    for (var i = 0; i < outputs.length; i++) {
+        if (outputs[i].name !== screenName) continue;
+        var g = outputs[i].geometry;
+        return fixedOf(spec, Math.round(g.width), Math.round(g.height));
+    }
+    return null;
+}
 
 /** 駒のために空ける列・行。設定は「DP-8=R2, DP-7=B1」（L・R＝列、T・B＝行） */
 function reserveOf(screenName) {
@@ -174,7 +251,7 @@ var SIZE = { x: "width", y: "height" };
 /** マスの線。画面の端を必ず含む（余りは端のマスが引き受ける） */
 function linesOf(box, screenName) {
     var whole = area(box);
-    var cells = grid(whole);
+    var cells = grid(whole, fixedFor(screenName));
     if (!cells) return { x: [whole.x, whole.x + whole.width], y: [whole.y, whole.y + whole.height] };
 
     function axisLines(from, size, first, count) {
@@ -213,7 +290,7 @@ function rectOf(path, box, screenName) {
 /** 割った先がウィジェットの最小（2×1 マス）以上か */
 function fitsGrid(path, box, screenName) {
     var rect = rectOf(path, box, screenName);
-    var cells = grid(area(box));
+    var cells = grid(area(box), fixedFor(screenName));
     if (!rect) return false;
     return !cells || (rect.width >= cells.cell * MIN_COLS - 1 && rect.height >= cells.cell * MIN_ROWS - 1);
 }
@@ -351,6 +428,7 @@ workspace.windowRemoved.connect(forget);
 // ======== src/50-keys.js ========
 // 矢印キー: 寄せる・割る・伸ばす・最小化する・隣へ動かす・戻す。
 
+var OPPOSITE = { U: "D", D: "U", L: "R", R: "L" };
 var restUntil = 0; // この時刻まで矢印を無視する
 var away = null; // 矢印で最小化したばかりの窓。ほかの窓を選ぶまで、↑ で戻せる
 
@@ -371,6 +449,9 @@ function press(direction) {
     if (!state && near(box, win.frameGeometry)) {
         state = { path: [], free: win.maximizeMode ? null : copy(win.frameGeometry) };
     }
+    // 窓と窓のすき間に挟まっていれば、まずすき間を埋める（2026-12-02 本人）。
+    // 押した向きに空きが無くても、同じ縦（横）の反対側にすき間があればそちらを埋める
+    if (extendToGap(win, direction, true) || extendToGap(win, OPPOSITE[direction], false)) return;
     if (!state || state.filled) {
         var free = state ? state.free : copy(win.frameGeometry);
         return place(win, direction === "U" ? [] : [direction], free);
@@ -381,6 +462,51 @@ function press(direction) {
     var smaller = state.path.concat(direction);
     if (canShrink(win, state.path, smaller, box)) return place(win, smaller, state.free);
     putAway(win, state, direction);
+}
+
+/**
+ * 窓と窓のすき間を埋める。
+ * loose=false: 反対側が窓か画面の端に接していて、先に別の窓があるときだけ、その窓の手前まで。
+ * loose=true : 押した向きの空きを、次の窓か画面の端まで（2026-12-02 本人）。
+ *              ただし、画面の幅（高さ）いっぱいで、ほかの窓と積まれている窓だけ。それ以外は今までどおり
+ */
+function extendToGap(win, direction, loose) {
+    var axis = AXIS[direction], size = SIZE[axis], side = axis === "x" ? "y" : "x", forward = direction === HIGH[axis];
+    var g = copy(win.frameGeometry), box = area(workAreaOf(win.output));
+    var edge = forward ? g[axis] + g[size] : g[axis];
+    var back = forward ? g[axis] : g[axis] + g[size];
+    var anchored = Math.abs(back - (forward ? box[axis] : box[axis] + box[size])) <= SLACK;
+    var limit = null, stacked = false;
+    visibleWindows(win.output, function (other) { return copy(other.frameGeometry); }).forEach(function (other) {
+        if (idOf(other) === idOf(win) || other.keepBelow) return;
+        var o = copy(other.frameGeometry);
+        var shared = Math.min(g[side] + g[SIZE[side]], o[side] + o[SIZE[side]]) - Math.max(g[side], o[side]);
+        if (shared < MIN_SHARED) return;
+        var near = forward ? o[axis] : o[axis] + o[size], far = forward ? o[axis] + o[size] : o[axis];
+        stacked = true;
+        if (Math.abs(far - back) <= SLACK) anchored = true;
+        var ahead = forward ? near >= edge - SLACK : near <= edge + SLACK;
+        if (ahead && (limit === null || (forward ? near < limit : near > limit))) limit = near;
+    });
+    if (loose) {
+        // 画面の幅いっぱい（横の動きなら高さいっぱい）で、ほかの窓と積まれている窓だけ
+        if (!stacked || g[SIZE[side]] < box[SIZE[side]] - TOUCH * 2) return false;
+        if (limit === null) limit = forward ? box[axis] + box[size] : box[axis];
+    } else if (!anchored || limit === null) return false;
+    if (Math.abs(limit - edge) <= SLACK * 2) return false; // 空きが無い
+    // 隣の窓よりコマのマス目を優先する（2026-12-02 本人）。少し重なっても、すき間が残ってもよい
+    if (GRID_ON) limit = nearestLine(linesOf(workAreaOf(win.output), win.output.name)[axis], limit);
+    if (forward ? limit <= edge + SLACK : limit >= edge - SLACK) return false; // マス目で合わせたら伸びなかった
+    var free = copy(win.frameGeometry);
+    if (forward) g[size] = limit - g[axis]; else { g[size] += g[axis] - limit; g[axis] = limit; }
+    moveTo(win, g, free);
+    remember(win, { path: [], placed: g, free: free, filled: true });
+    return true;
+}
+
+/** lines のうち value に一番近い線 */
+function nearestLine(lines, value) {
+    return lines.reduce(function (best, line) { return Math.abs(line - value) < Math.abs(best - value) ? line : best; });
 }
 
 /** まだ割れるか。アプリの最小に届いて、押しても形が変わらないなら割れない */
@@ -805,6 +931,9 @@ function settledLine(win, rect, edge, at, gone, stay) {
     }
     var limit = allowedRange(win, rect, edge, stay);
     if (limit.low > limit.high) return at;
+    // 隣の窓と分け合う境目は、1/3・1/2・2/3 の線の近くで離したらその線に合わせる（2026-12-02 本人）
+    var ratio = stay.length ? ratioLine(workAreaOf(win.output), win.output.name, EDGES[edge].axis, at, limit) : null;
+    if (ratio !== null) return ratio;
     if (GRID_ON) {
         var lines = linesOf(workAreaOf(win.output), win.output.name)[EDGES[edge].axis].filter(function (line) {
             return line >= limit.low - 1 && line <= limit.high + 1;
@@ -816,6 +945,27 @@ function settledLine(win, rect, edge, at, gone, stay) {
         }
     }
     return clamp(at, limit.low, limit.high);
+}
+/**
+ * at に近い比率の線。コマのマス目の線の上で、1/3・1/2・2/3 にあたる線を選ぶ（マス目が奇数なら 1/2 は両隣）。
+ * マス目を使わない設定なら、画面の広さの比率。近くに無ければ null
+ */
+function ratioLine(box, screenName, axis, at, limit) {
+    var candidates = [];
+    if (GRID_ON) {
+        var lines = linesOf(box, screenName)[axis], count = lines.length - 1;
+        RATIOS.forEach(function (ratio) {
+            candidates.push(lines[Math.floor(count * ratio)], lines[Math.ceil(count * ratio)]);
+        });
+    } else {
+        RATIOS.forEach(function (ratio) { candidates.push(Math.round(box[axis] + box[SIZE[axis]] * ratio)); });
+    }
+    var best = null;
+    candidates.forEach(function (line) {
+        if (line === undefined || line < limit.low - 1 || line > limit.high + 1 || Math.abs(line - at) > RATIO_PULL) return;
+        if (best === null || Math.abs(line - at) < Math.abs(best - at)) best = line;
+    });
+    return best;
 }
 /** 自分と残る窓がアプリの最小を割らずに、境目を置ける範囲 */
 function allowedRange(win, rect, edge, stay) {

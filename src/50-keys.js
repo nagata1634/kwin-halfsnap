@@ -1,5 +1,6 @@
 // 矢印キー: 寄せる・割る・伸ばす・最小化する・隣へ動かす・戻す。
 
+var OPPOSITE = { U: "D", D: "U", L: "R", R: "L" };
 var restUntil = 0; // この時刻まで矢印を無視する
 var away = null; // 矢印で最小化したばかりの窓。ほかの窓を選ぶまで、↑ で戻せる
 
@@ -20,6 +21,9 @@ function press(direction) {
     if (!state && near(box, win.frameGeometry)) {
         state = { path: [], free: win.maximizeMode ? null : copy(win.frameGeometry) };
     }
+    // 窓と窓のすき間に挟まっていれば、まずすき間を埋める（2026-12-02 本人）。
+    // 押した向きに空きが無くても、同じ縦（横）の反対側にすき間があればそちらを埋める
+    if (extendToGap(win, direction, true) || extendToGap(win, OPPOSITE[direction], false)) return;
     if (!state || state.filled) {
         var free = state ? state.free : copy(win.frameGeometry);
         return place(win, direction === "U" ? [] : [direction], free);
@@ -30,6 +34,51 @@ function press(direction) {
     var smaller = state.path.concat(direction);
     if (canShrink(win, state.path, smaller, box)) return place(win, smaller, state.free);
     putAway(win, state, direction);
+}
+
+/**
+ * 窓と窓のすき間を埋める。
+ * loose=false: 反対側が窓か画面の端に接していて、先に別の窓があるときだけ、その窓の手前まで。
+ * loose=true : 押した向きの空きを、次の窓か画面の端まで（2026-12-02 本人）。
+ *              ただし、画面の幅（高さ）いっぱいで、ほかの窓と積まれている窓だけ。それ以外は今までどおり
+ */
+function extendToGap(win, direction, loose) {
+    var axis = AXIS[direction], size = SIZE[axis], side = axis === "x" ? "y" : "x", forward = direction === HIGH[axis];
+    var g = copy(win.frameGeometry), box = area(workAreaOf(win.output));
+    var edge = forward ? g[axis] + g[size] : g[axis];
+    var back = forward ? g[axis] : g[axis] + g[size];
+    var anchored = Math.abs(back - (forward ? box[axis] : box[axis] + box[size])) <= SLACK;
+    var limit = null, stacked = false;
+    visibleWindows(win.output, function (other) { return copy(other.frameGeometry); }).forEach(function (other) {
+        if (idOf(other) === idOf(win) || other.keepBelow) return;
+        var o = copy(other.frameGeometry);
+        var shared = Math.min(g[side] + g[SIZE[side]], o[side] + o[SIZE[side]]) - Math.max(g[side], o[side]);
+        if (shared < MIN_SHARED) return;
+        var near = forward ? o[axis] : o[axis] + o[size], far = forward ? o[axis] + o[size] : o[axis];
+        stacked = true;
+        if (Math.abs(far - back) <= SLACK) anchored = true;
+        var ahead = forward ? near >= edge - SLACK : near <= edge + SLACK;
+        if (ahead && (limit === null || (forward ? near < limit : near > limit))) limit = near;
+    });
+    if (loose) {
+        // 画面の幅いっぱい（横の動きなら高さいっぱい）で、ほかの窓と積まれている窓だけ
+        if (!stacked || g[SIZE[side]] < box[SIZE[side]] - TOUCH * 2) return false;
+        if (limit === null) limit = forward ? box[axis] + box[size] : box[axis];
+    } else if (!anchored || limit === null) return false;
+    if (Math.abs(limit - edge) <= SLACK * 2) return false; // 空きが無い
+    // 隣の窓よりコマのマス目を優先する（2026-12-02 本人）。少し重なっても、すき間が残ってもよい
+    if (GRID_ON) limit = nearestLine(linesOf(workAreaOf(win.output), win.output.name)[axis], limit);
+    if (forward ? limit <= edge + SLACK : limit >= edge - SLACK) return false; // マス目で合わせたら伸びなかった
+    var free = copy(win.frameGeometry);
+    if (forward) g[size] = limit - g[axis]; else { g[size] += g[axis] - limit; g[axis] = limit; }
+    moveTo(win, g, free);
+    remember(win, { path: [], placed: g, free: free, filled: true });
+    return true;
+}
+
+/** lines のうち value に一番近い線 */
+function nearestLine(lines, value) {
+    return lines.reduce(function (best, line) { return Math.abs(line - value) < Math.abs(best - value) ? line : best; });
 }
 
 /** まだ割れるか。アプリの最小に届いて、押しても形が変わらないなら割れない */

@@ -8,7 +8,7 @@ var SIZE = { x: "width", y: "height" };
 /** マスの線。画面の端を必ず含む（余りは端のマスが引き受ける） */
 function linesOf(box, screenName) {
     var whole = area(box);
-    var cells = grid(whole);
+    var cells = grid(whole, fixedFor(screenName));
     if (!cells) return { x: [whole.x, whole.x + whole.width], y: [whole.y, whole.y + whole.height] };
 
     function axisLines(from, size, first, count) {
@@ -47,7 +47,7 @@ function rectOf(path, box, screenName) {
 /** 割った先がウィジェットの最小（2×1 マス）以上か */
 function fitsGrid(path, box, screenName) {
     var rect = rectOf(path, box, screenName);
-    var cells = grid(area(box));
+    var cells = grid(area(box), fixedFor(screenName));
     if (!rect) return false;
     return !cells || (rect.width >= cells.cell * MIN_COLS - 1 && rect.height >= cells.cell * MIN_ROWS - 1);
 }
