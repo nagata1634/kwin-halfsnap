@@ -7,6 +7,12 @@ Users read the [guide](https://nagata1634.github.io/kwin-halfsnap/) instead.
 When you change a rule, change this file in the same commit, and add a test in `test.js` / `test-link.js`
 that fails before the change.
 
+## Dependency
+
+Half Snap **requires koma** (it is koma's window part). The grid math is koma's `core/grid.js`, built in by `build.mjs`;
+the grid settings (`Grids`, `Reserve`) are shared with the koma desktop and written by `koma grid`.
+日本語: Half Snap は **koma が前提**（koma の窓の部分）。
+
 ## Words
 
 | Word | Meaning |

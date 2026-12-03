@@ -1,7 +1,10 @@
 # Half Snap
 
+**Requires [koma](https://github.com/nagata1634/koma).** Half Snap is the window part of koma, a grid desktop for
+KDE Plasma 6: install the koma desktop first. Set the grid once with `koma grid`; the desktop and Half Snap both follow it.
+
 A KWin script for Plasma 6. Windows stay free; the keyboard snaps them to **full → half → half of the half**,
-always on the [koma](https://github.com/nagata1634/koma) cell grid.
+always on the koma cell grid.
 
 **Guide with pictures: <https://nagata1634.github.io/kwin-halfsnap/>** ・ Specification for developers: [docs/SPEC.md](docs/SPEC.md)
 ・ 日本語は下にあります（[日本語](#日本語)）
@@ -44,6 +47,9 @@ License: MIT
 ---
 
 ## 日本語
+
+**[koma](https://github.com/nagata1634/koma) が前提です。** Half Snap は、マス目のデスクトップ koma の「窓」の部分です。先に koma のデスクトップを入れてください。
+マス目は `koma grid` で一度決めれば、デスクトップと Half Snap の両方が従います。
 
 KWin（Plasma 6）の拡張です。窓は自由に動かせるまま、キーで **全画面 → 半分 → さらに半分** に寄せます。
 境目はいつも [koma](https://github.com/nagata1634/koma) のマス目に揃います。
