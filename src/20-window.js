@@ -38,7 +38,17 @@ function isHere(win) {
 }
 /** その画面に出ている窓か */
 function shownOn(win, screen) {
-    return win.normalWindow && !win.minimized && win.output && win.output.name === screen.name && isHere(win);
+    return (
+        win.normalWindow && !win.minimized && win.output && win.output.name === screen.name && isHere(win) && !isLine(win)
+    );
+}
+/**
+ * 窓のまわりに描かれる枠の線（持ち主のない、幅か高さが数 px の窓）。窓として数えない。
+ * 数えると「すぐ上に窓がある」と見えて、すき間を埋めずに全画面にしていた（2026-12-03）
+ */
+function isLine(win) {
+    var g = win.frameGeometry;
+    return !win.resourceClass && (g.width <= TOUCH * 2 || g.height <= TOUCH * 2);
 }
 /** ほかの窓の相手として数えてよいか（後ろに敷いた窓・隠した窓は数えない） */
 function isOrdinary(win) {

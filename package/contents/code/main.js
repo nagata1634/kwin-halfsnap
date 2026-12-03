@@ -214,7 +214,17 @@ function isHere(win) {
 }
 /** その画面に出ている窓か */
 function shownOn(win, screen) {
-    return win.normalWindow && !win.minimized && win.output && win.output.name === screen.name && isHere(win);
+    return (
+        win.normalWindow && !win.minimized && win.output && win.output.name === screen.name && isHere(win) && !isLine(win)
+    );
+}
+/**
+ * 窓のまわりに描かれる枠の線（持ち主のない、幅か高さが数 px の窓）。窓として数えない。
+ * 数えると「すぐ上に窓がある」と見えて、すき間を埋めずに全画面にしていた（2026-12-03）
+ */
+function isLine(win) {
+    var g = win.frameGeometry;
+    return !win.resourceClass && (g.width <= TOUCH * 2 || g.height <= TOUCH * 2);
 }
 /** ほかの窓の相手として数えてよいか（後ろに敷いた窓・隠した窓は数えない） */
 function isOrdinary(win) {
@@ -451,7 +461,18 @@ function press(direction) {
     }
     // 窓と窓のすき間に挟まっていれば、まずすき間を埋める（2026-12-02 本人）。
     // 押した向きに空きが無くても、同じ縦（横）の反対側にすき間があればそちらを埋める
-    if (extendToGap(win, direction, true) || extendToGap(win, OPPOSITE[direction], false)) return;
+    // 押した向きに別の窓があれば、まずその窓の手前で止める。次の一押しで端まで（2026-12-03 本人）
+    if (
+        extendToGap(win, direction, true, state) ||
+        extendToGap(win, direction, false, state) ||
+        extendToGap(win, OPPOSITE[direction], false, state)
+    )
+        return;
+    if (state && state.filled && direction === "U") {
+        // 埋めた窓の ↑ は、左右の半分を保ったまま上まで（半分でなければ全画面）
+        var from = state.from ? grown(state.from, direction) || state.from : sidePath(win, box);
+        return place(win, from, state.free);
+    }
     if (!state || state.filled) {
         var free = state ? state.free : copy(win.frameGeometry);
         return place(win, direction === "U" ? [] : [direction], free);
@@ -470,7 +491,7 @@ function press(direction) {
  * loose=true : 押した向きの空きを、次の窓か画面の端まで（2026-12-02 本人）。
  *              ただし、画面の幅（高さ）いっぱいで、ほかの窓と積まれている窓だけ。それ以外は今までどおり
  */
-function extendToGap(win, direction, loose) {
+function extendToGap(win, direction, loose, before) {
     var axis = AXIS[direction], size = SIZE[axis], side = axis === "x" ? "y" : "x", forward = direction === HIGH[axis];
     var g = copy(win.frameGeometry), box = area(workAreaOf(win.output));
     var edge = forward ? g[axis] + g[size] : g[axis];
@@ -500,8 +521,18 @@ function extendToGap(win, direction, loose) {
     var free = copy(win.frameGeometry);
     if (forward) g[size] = limit - g[axis]; else { g[size] += g[axis] - limit; g[axis] = limit; }
     moveTo(win, g, free);
-    remember(win, { path: [], placed: g, free: free, filled: true });
+    var from = before ? (before.filled ? before.from : before.path) : null;
+    remember(win, { path: [], placed: g, free: before ? before.free || free : free, filled: true, from: from });
     return true;
+}
+
+/** 窓が画面の左端か右端に付いていて、幅が画面の 3/4 より狭ければ、その側の半分（["L"] / ["R"]）。それ以外は全画面 */
+function sidePath(win, box) {
+    var g = win.frameGeometry, b = area(box);
+    if (g.width >= b.width * 0.75) return [];
+    if (Math.abs(g.x - b.x) <= TOUCH * 2) return ["L"];
+    if (Math.abs(g.x + g.width - (b.x + b.width)) <= TOUCH * 2) return ["R"];
+    return [];
 }
 
 /** lines のうち value に一番近い線 */

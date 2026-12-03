@@ -35,7 +35,7 @@ drag(b,[[0,60,1108,1340]]);assert.deepEqual([p.minimized,q.minimized,G(b)],[true
 reset();p=W(0,27,400,473);q=W(400,27,708,473);b=W(0,500,400,900);const b2=W(400,500,708,900);drag(b,[[0,400,400,1000]]);assert.deepEqual([G(p),G(q),G(b2)],[[0,27,400,373],[400,27,708,473],[400,500,708,900]]); // 十字に並ぶときは、その列だけ
 reset();p=W(0,27,1108,473);q=W(0,27,1108,473);b=W(0,500,1108,900);drag(b,[[0,400,1108,1000]]);assert.deepEqual([G(p)[3],G(q)[3]],[473,373]);
 // 左右、角（2 辺）、帯
-reset();p=W(0,27,500,800);q=W(500,27,608,800);drag(q,[[300,27,808,800]]);assert.deepEqual(G(p),[0,27,300,800]);drag(p,[[0,27,700,800]]);assert.deepEqual(G(q),[700,27,408,800]);
+reset();p=W(0,27,500,800);q=W(500,27,608,800);drag(q,[[300,27,808,800]]);assert.deepEqual(G(p),[0,27,300,800]);drag(p,[[0,27,660,800]]);assert.deepEqual(G(q),[660,27,448,800]);
 drag(p,[[0,27,1050,800]]);assert.equal(q.minimized,true);assert.deepEqual(G(p),[0,27,1108,800]);
 reset();o=W(300,27,808,473);p=W(0,500,300,900);b=W(300,500,808,900);drag(b,[[200,400,908,1000]]);assert.deepEqual([G(o),G(p)],[[300,27,808,373],[0,500,200,900]]);
 // 大きさの上限・途中で閉じた相手
@@ -63,4 +63,15 @@ reset();o=W(0,0,1108,600,{minSize:{width:0,height:350}});b=W(0,600,1108,1200);dr
 drag(b,[[0,30,1108,1770]]);assert.equal(o.minimized,true);assert.deepEqual(G(b),[0,0,1108,1800]);
 reset();hidden=[];const r1=W(0,0,300,300),r2=W(0,0,300,300),r3=W(0,0,300,300,{skipTaskbar:true}),r4=W(0,0,300,300,{desktops:[{}]}),r5=W(0,0,300,300);[r5].forEach(w=>w._m=true);[r1,r2,r3,r4].forEach(w=>w.minimized=true);
 restoreLast();assert.deepEqual([r1.minimized,r2.minimized,workspace.activeWindow===r2],[true,false,true]);r2.minimized=true;r1.minimized=false;r1.minimized=true;restoreLast();assert.equal(r1.minimized,false);restoreLast();assert.equal(r2.minimized,false);restoreLast();assert.equal(r5.minimized,false);restoreLast();assert.deepEqual([r3.minimized,r4.minimized],[true,true]);
+reset();workspace.cursorPos={x:0,y:0};const top=W(0,0,1108,600),ob=W(0,600,1108,500),br=W(0,1400,1108,400);workspace.activeWindow=ob;timers=[];press('D');{const L=linesOf(workspace.clientArea(),'S').y;assert.equal(G(ob)[1]+G(ob)[3],nearestLine(L,1400));}  // 下の空きを Brave の上まで
+reset();const ob2=W(0,600,1108,500),t2=W(0,0,1108,600);workspace.activeWindow=ob2;press('D');assert.deepEqual(G(ob2),[0,600,1108,1200]);  // 幅いっぱいで積まれていれば、画面の端まで
+reset();const a1=W(0,0,1108,600),a2=W(0,600,1108,1200);workspace.activeWindow=a1;press('D');assert.ok(G(a1)[1]>0);  // 空きが無ければ今までどおり半分
+reset();const k3=W(0,0,1108,555),o3=W(0,1040,1108,240),b3=W(0,1280,1108,520);workspace.activeWindow=o3;press('D');{const L=linesOf(workspace.clientArea(),'S').y;assert.deepEqual(G(o3),[0,nearestLine(L,555),1108,1280-nearestLine(L,555)]);}  // 下が詰まっていれば ↓ でも上のすき間を埋める
+reset();const o4=W(0,500,1108,300),b4=W(0,1100,1108,300);workspace.activeWindow=b4;press('D');assert.deepEqual(G(b4),[0,1100,1108,700]);press('D');{const L=linesOf(workspace.clientArea(),'S').y,y=nearestLine(L,800);assert.deepEqual(G(b4),[0,y,1108,1800-y]);}  // 宙に浮いた窓: ↓ で画面の端まで、もう一度で上のすき間も
+reset();const q1=W(0,0,1108,900),q2=W(0,900,1108,900);drag(q1,[[0,0,1108,1000],[0,0,1108,1175]]);assert.deepEqual(G(q1),[0,0,1108,1200]);assert.deepEqual(G(q2),[0,1200,1108,600]);  // 2/3 の近くで離すと 2/3 に
+reset();const q3=W(0,0,1108,900),q4=W(0,900,1108,900);drag(q3,[[0,0,1108,1060]]);assert.ok(![900,1200].includes(G(q3)[3]),G(q3));  // 線から遠ければそのまま
+{reset();const L=linesOf(workspace.clientArea(),'S').y,c=L.length-1,two=L[Math.round(c*2/3)];const q5=W(0,0,1108,900),q6=W(0,900,1108,900);drag(q5,[[0,0,1108,two-30]]);assert.equal(G(q5)[3],two);assert.ok(on(G(q6)[1],'y'));}  // マス目があれば 2/3 もマス目の線の上
+{reset();const L=linesOf(workspace.clientArea(),'S').y;const g1=W(0,0,1108,L[3]),g2=W(0,L[3],1108,200),g3=W(0,L[9]+17,1108,1800-L[9]-17);workspace.activeWindow=g2;press('D');assert.equal(G(g2)[1]+G(g2)[3],L[9]);}  // すき間埋めもマス目の線まで（隣がずれていても）
+{reset();const L=linesOf(workspace.clientArea(),'S').y,k=W(0,0,1108,600),bl=W(0,1000,554,800);workspace.activeWindow=bl;press('U');assert.deepEqual(G(bl),[0,nearestLine(L,600),554,1800-nearestLine(L,600)]);press('U');const r=rectOf(['L'],workspace.clientArea(),'S');assert.deepEqual(G(bl),[r.x,r.y,r.width,r.height]);}  // 左下の窓: ↑ で上の窓の手前まで、もう一度で左半分の上まで（2026-12-03）
+{reset();const L=linesOf(workspace.clientArea(),'S').y,k=W(0,0,1108,600),bl=W(0,1000,1108,800);W(-2,998,1112,2,{resourceClass:''});W(-2,1800,1112,2,{resourceClass:''});workspace.activeWindow=bl;press('U');assert.deepEqual(G(bl),[0,nearestLine(L,600),1108,1800-nearestLine(L,600)]);}  // 枠の線（持ち主のない細い窓）は窓として数えない（2026-12-03）
 console.log('連動も合格');
