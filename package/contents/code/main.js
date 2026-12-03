@@ -462,10 +462,13 @@ function press(direction) {
     // 窓と窓のすき間に挟まっていれば、まずすき間を埋める（2026-12-02 本人）。
     // 押した向きに空きが無くても、同じ縦（横）の反対側にすき間があればそちらを埋める
     // 押した向きに別の窓があれば、まずその窓の手前で止める。次の一押しで端まで（2026-12-03 本人）
+    // キーで半分に寄せた窓では、反対側は埋めない。縮めてできたすき間を次の一押しで埋め戻し、
+    // 「1 マス下がる → 元に戻る」を繰り返して小さくできなかった（2026-12-03 本人。縮めるときは 1/2 を繰り返す）
+    var halving = state && !state.filled;
     if (
         extendToGap(win, direction, true, state) ||
         extendToGap(win, direction, false, state) ||
-        extendToGap(win, OPPOSITE[direction], false, state)
+        (!halving && extendToGap(win, OPPOSITE[direction], false, state))
     )
         return;
     if (state && state.filled && direction === "U") {

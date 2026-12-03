@@ -75,3 +75,8 @@ reset();const q3=W(0,0,1108,900),q4=W(0,900,1108,900);drag(q3,[[0,0,1108,1060]])
 {reset();const L=linesOf(workspace.clientArea(),'S').y,k=W(0,0,1108,600),bl=W(0,1000,554,800);workspace.activeWindow=bl;press('U');assert.deepEqual(G(bl),[0,nearestLine(L,600),554,1800-nearestLine(L,600)]);press('U');const r=rectOf(['L'],workspace.clientArea(),'S');assert.deepEqual(G(bl),[r.x,r.y,r.width,r.height]);}  // 左下の窓: ↑ で上の窓の手前まで、もう一度で左半分の上まで（2026-12-03）
 {reset();const L=linesOf(workspace.clientArea(),'S').y,k=W(0,0,1108,600),bl=W(0,1000,1108,800);W(-2,998,1112,2,{resourceClass:''});W(-2,1800,1112,2,{resourceClass:''});workspace.activeWindow=bl;press('U');assert.deepEqual(G(bl),[0,nearestLine(L,600),1108,1800-nearestLine(L,600)]);}  // 枠の線（持ち主のない細い窓）は窓として数えない（2026-12-03）
 console.log('連動も合格');
+// 縮めるときは 1/2 を繰り返す。縮めてできた上のすき間を、次の ↓ で埋め戻さない（2026-12-03 本人。直す前は「1 マス下がる → 元に戻る」の繰り返し）
+reset();restUntil=0;away=null;timers=[];W(0,0,1108,900);{const br=W(0,900,1108,900,{minSize:{width:500,height:200}});workspace.activeWindow=br;
+const hs=[];for(let i=0;i<4&&!br.minimized;i++){press('D');settle();hs.push(G(br)[3])}
+assert.ok(hs[1]<hs[0]&&hs[2]<hs[1],'縮み続ける '+hs);assert.equal(br.minimized,true,'最後は最小化 '+hs);assert.equal(G(br)[1]+G(br)[3],1800,'下の端は動かない')}
+console.log('縮める ↓ も合格');
