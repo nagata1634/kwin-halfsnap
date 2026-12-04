@@ -8,12 +8,16 @@ var SIZE = { x: "width", y: "height" };
 /** マスの線。画面の端を必ず含む（余りは端のマスが引き受ける） */
 function linesOf(box, screenName) {
     var whole = area(box);
-    var cells = grid(whole, fixedFor(screenName));
+    var cells = cellsFor(whole, screenName);
     if (!cells) return { x: [whole.x, whole.x + whole.width], y: [whole.y, whole.y + whole.height] };
 
+    // koma のマス目は窓の範囲とずれることがあるので、範囲の内側の線だけ使う
     function axisLines(from, size, first, count) {
         var lines = [from];
-        for (var i = 1; i < count; i++) lines.push(first + i * cells.cell);
+        for (var i = 1; i < count; i++) {
+            var at = first + i * cells.cell;
+            if (at > from + MIN_SHARED / 2 && at < from + size - MIN_SHARED / 2) lines.push(at);
+        }
         lines.push(from + size);
         return lines;
     }
@@ -47,7 +51,7 @@ function rectOf(path, box, screenName) {
 /** 割った先がウィジェットの最小（2×1 マス）以上か */
 function fitsGrid(path, box, screenName) {
     var rect = rectOf(path, box, screenName);
-    var cells = grid(area(box), fixedFor(screenName));
+    var cells = cellsFor(area(box), screenName);
     if (!rect) return false;
     return !cells || (rect.width >= cells.cell * MIN_COLS - 1 && rect.height >= cells.cell * MIN_ROWS - 1);
 }

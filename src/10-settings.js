@@ -39,6 +39,29 @@ function fixedFor(screenName) {
     return null;
 }
 
+/**
+ * koma が渡したマス目（kwinrc [Script-halfsnap] Koma_<画面名>=x,y,マス,列,行,画面の幅,画面の高さ）。
+ * あればそれに従う＝駒と窓が同じ線に揃い、マス目の計算が変わっても koma だけ直せば済む（2026-12-04）。
+ * 画面の大きさが今と違う（古い記録）・壊れているときは null（自分で計算する）
+ */
+function komaGridFor(screenName) {
+    var v = String(readConfig("Koma_" + screenName, "") || "").split(",").map(Number);
+    if (v.length !== 7 || v.some(isNaN) || v[2] < 16 || v[3] < 1 || v[4] < 1) return null;
+    var outputs = workspace.screens || [];
+    for (var i = 0; i < outputs.length; i++) {
+        if (outputs[i].name !== screenName) continue;
+        var g = outputs[i].geometry;
+        if (Math.abs(g.width - v[5]) > 3 || Math.abs(g.height - v[6]) > 3) return null;
+        return { x: v[0], y: v[1], cell: v[2], cols: v[3], rows: v[4] };
+    }
+    return null;
+}
+
+/** 窓を揃えるマス目。koma が渡したものがあればそれ、無ければ自分で計算する */
+function cellsFor(box, screenName) {
+    return komaGridFor(screenName) || grid(area(box), fixedFor(screenName));
+}
+
 /** 駒のために空ける列・行。設定は「DP-8=R2, DP-7=B1」（L・R＝列、T・B＝行） */
 function reserveOf(screenName) {
     var reserved = { L: 0, R: 0, T: 0, B: 0 };

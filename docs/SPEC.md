@@ -10,8 +10,10 @@ that fails before the change.
 ## Dependency
 
 Half Snap **requires koma** (it is koma's window part). The grid math is koma's `core/grid.js`, built in by `build.mjs`;
-the grid settings (`Grids`, `Reserve`) are shared with the koma desktop and written by `koma grid`.
-日本語: Half Snap は **koma が前提**（koma の窓の部分）。
+the grid settings (`Grids`, `Reserve`) are shared with the koma desktop and written by `koma grid`. Since 1.1 the koma
+desktop (1.2 or later) also hands over the grid it actually draws (`Koma_<output>`); Half Snap follows it and computes
+the grid itself only when it is missing or stale (screen size changed).
+日本語: Half Snap は **koma が前提**（koma の窓の部分）。1.1 から、koma のデスクトップ（1.2 以降）が実際に描くマス目（`Koma_<画面名>`）に従う。無い・古い（画面の大きさが変わった）ときだけ自分で計算する。
 
 ## Words
 
@@ -78,6 +80,7 @@ fixed gap filling on real hardware, 2026-12-03).
 | `Link` | `true` | Resize windows that share a border together |
 | `LinkSkip` | `zoom` | Regular expression of apps that links never touch |
 | `Grids` | empty | Fixed columns × rows per screen size, e.g. `1108x1969=9x16`. Empty = automatic. Written by `koma grid` together with the koma desktop |
+| `Koma_<output>` | — | Grid handed over by the koma desktop: `x,y,cell,cols,rows,screenWidth,screenHeight`. Written by koma, not by hand |
 | `Reserve` | empty | Columns / rows kept free for koma pieces, e.g. `DP-8=R2, DP-7=B1` |
 
 ## Things that only show on a real KWin

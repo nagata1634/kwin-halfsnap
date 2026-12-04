@@ -1,0 +1,31 @@
+Requires koma. Half Snap is the window part of koma, a grid desktop for KDE Plasma 6 — install the koma desktop first: https://github.com/nagata1634/koma
+
+Keyboard window snapping on the koma grid: full → half → half of the half.
+
+Windows stay free — drag and resize them as you like. When you want order, one key snaps the window to a half of the screen, and pressing again keeps halving. The koma desktop hands its grid to Half Snap, so every edge lands on exactly the lines the widgets use: windows and widgets line up, and a change to the grid needs only a koma update. Without koma, Half Snap computes the same kind of grid by itself.
+
+Keys
+- Meta+Up (free window): full screen
+- Meta+Arrow: that half. Press again: half of the half (shrinking is always 1/2). The opposite arrow grows it back. Below the app's minimum size the window is minimized (only if another window is still visible).
+- Meta+Shift+Arrow: move one step with the same size; at the edge, to the next screen
+- Meta+Shift+Enter: fit into free space (under the mouse, or the largest)
+- Meta+Up right after minimizing: bring the window back in its last, smallest shape
+- Meta+Enter: restore minimized windows, newest first
+- Meta+Shift+Backspace: one step back
+
+Mouse
+- Resized edges snap to the koma grid (or 1/3, 1/2, 2/3).
+- Windows that share a border resize together. Shrinking a neighbour to its tab bar minimizes it.
+- Full-screen windows are never touched.
+
+If Meta+Arrow is already used (built-in Quick Tile, tiling scripts), remove those keys first. Auto-tiling scripts and Half Snap undo each other.
+
+Guide with pictures (English / 日本語): https://nagata1634.github.io/kwin-halfsnap/
+Source and specification: https://github.com/nagata1634/kwin-halfsnap
+
+---
+日本語
+koma が前提です。Half Snap は、KDE Plasma 6 のマス目のデスクトップ「koma」の窓の部分です。先に koma のデスクトップを入れてください: https://github.com/nagata1634/koma
+窓をキーで 全画面 → 半分 → さらに半分 に寄せます。koma のデスクトップが自分のマス目を Half Snap に渡すので、窓の端はウィジェットとまったく同じ線に揃います。マス目の決まりが変わっても、更新は koma だけで済みます（koma が無いときは Half Snap が自分で計算します）。
+Meta+矢印＝その向きの半分（続けて押すとさらに半分。縮めるときは必ず 1/2 ずつ）、Meta+Shift+矢印＝同じ大きさで隣へ、Meta+Shift+Enter＝空きに収める、Meta+Enter＝最小化した窓を戻す、Meta+Shift+Backspace＝1 段戻す。
+使い方（画像つき）: https://nagata1634.github.io/kwin-halfsnap/

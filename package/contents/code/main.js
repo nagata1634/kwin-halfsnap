@@ -167,6 +167,29 @@ function fixedFor(screenName) {
     return null;
 }
 
+/**
+ * koma が渡したマス目（kwinrc [Script-halfsnap] Koma_<画面名>=x,y,マス,列,行,画面の幅,画面の高さ）。
+ * あればそれに従う＝駒と窓が同じ線に揃い、マス目の計算が変わっても koma だけ直せば済む（2026-12-04）。
+ * 画面の大きさが今と違う（古い記録）・壊れているときは null（自分で計算する）
+ */
+function komaGridFor(screenName) {
+    var v = String(readConfig("Koma_" + screenName, "") || "").split(",").map(Number);
+    if (v.length !== 7 || v.some(isNaN) || v[2] < 16 || v[3] < 1 || v[4] < 1) return null;
+    var outputs = workspace.screens || [];
+    for (var i = 0; i < outputs.length; i++) {
+        if (outputs[i].name !== screenName) continue;
+        var g = outputs[i].geometry;
+        if (Math.abs(g.width - v[5]) > 3 || Math.abs(g.height - v[6]) > 3) return null;
+        return { x: v[0], y: v[1], cell: v[2], cols: v[3], rows: v[4] };
+    }
+    return null;
+}
+
+/** 窓を揃えるマス目。koma が渡したものがあればそれ、無ければ自分で計算する */
+function cellsFor(box, screenName) {
+    return komaGridFor(screenName) || grid(area(box), fixedFor(screenName));
+}
+
 /** 駒のために空ける列・行。設定は「DP-8=R2, DP-7=B1」（L・R＝列、T・B＝行） */
 function reserveOf(screenName) {
     var reserved = { L: 0, R: 0, T: 0, B: 0 };
@@ -270,12 +293,16 @@ var SIZE = { x: "width", y: "height" };
 /** マスの線。画面の端を必ず含む（余りは端のマスが引き受ける） */
 function linesOf(box, screenName) {
     var whole = area(box);
-    var cells = grid(whole, fixedFor(screenName));
+    var cells = cellsFor(whole, screenName);
     if (!cells) return { x: [whole.x, whole.x + whole.width], y: [whole.y, whole.y + whole.height] };
 
+    // koma のマス目は窓の範囲とずれることがあるので、範囲の内側の線だけ使う
     function axisLines(from, size, first, count) {
         var lines = [from];
-        for (var i = 1; i < count; i++) lines.push(first + i * cells.cell);
+        for (var i = 1; i < count; i++) {
+            var at = first + i * cells.cell;
+            if (at > from + MIN_SHARED / 2 && at < from + size - MIN_SHARED / 2) lines.push(at);
+        }
         lines.push(from + size);
         return lines;
     }
@@ -309,7 +336,7 @@ function rectOf(path, box, screenName) {
 /** 割った先がウィジェットの最小（2×1 マス）以上か */
 function fitsGrid(path, box, screenName) {
     var rect = rectOf(path, box, screenName);
-    var cells = grid(area(box), fixedFor(screenName));
+    var cells = cellsFor(area(box), screenName);
     if (!rect) return false;
     return !cells || (rect.width >= cells.cell * MIN_COLS - 1 && rect.height >= cells.cell * MIN_ROWS - 1);
 }

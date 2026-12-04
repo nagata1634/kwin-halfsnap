@@ -1,0 +1,12 @@
+{
+  "id": 2383377,
+  "metadata": "package/metadata.json",
+  "build": "./make-kwinscript.sh",
+  "gallery": [
+    "store/gallery-snap-en.png",
+    "store/gallery-shrink-en.png",
+    "store/gallery-gaps-en.png",
+    "store/gallery-snap-ja.png",
+    "store/gallery-shrink-ja.png"
+  ]
+}

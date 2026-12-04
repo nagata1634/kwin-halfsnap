@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: MIT
+# 版のタグ（v1.2 など）を送ると、リリースと KDE Store の更新の作業票ができる。手順: https://github.com/nagata1634/koma/blob/main/docs/RELEASING.md
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: read
+jobs:
+  release:
+    permissions: { contents: write, issues: write }
+    uses: nagata1634/koma/.github/workflows/store-release.yml@main

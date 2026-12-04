@@ -41,3 +41,10 @@ for(const rsv of['','X=R2','X=L1B1'])for(const [w,h] of sizes){reserve=rsv;const
  const f=rectOf([],a,'X');if(f.width*f.height!==tot)bad++}
 assert.equal(bad,0);reserve='DP-8=R2';const b=rectOf([],areas['DP-8'],'DP-8');assert.ok(sum(b)<=3077-2*112&&b.x===1969);reserve='へんな設定';assert.deepEqual(rectOf([],areas['DP-8'],'DP-8'),areas['DP-8']);
 const g=grid(areas['DP-8']);console.log('全部合格 検査',checks,'/ DP-8',g.cell,g.cols+'x'+g.rows);
+// koma が渡したマス目に従う（2026-12-04）。画面の大きさが違う古い記録・壊れた値は無視して自分で計算する
+{const prev=global.readConfig;let kg='';global.readConfig=(k,d)=>k==='Koma_DP-8'?kg:(k==='Reserve'?'':d);
+ kg='1969,40,110,10,16,1108,1969';const L=linesOf(areas['DP-8'],'DP-8');
+ assert.deepEqual(L.x,[1969,2079,2189,2299,2409,2519,2629,2739,2849,2959,3077]);assert.ok(L.y.slice(1,-1).every(y=>(y-40)%110===0));
+ assert.deepEqual(cellsFor(areas['DP-8'],'DP-8'),{x:1969,y:40,cell:110,cols:10,rows:16});
+ for(const bad of['1969,40,110,10,16,1440,2560','壊れた','1,2,3']){kg=bad;assert.deepEqual(cellsFor(areas['DP-8'],'DP-8'),grid(area(areas['DP-8']),null))}
+ global.readConfig=prev;console.log('koma のマス目 ok')}

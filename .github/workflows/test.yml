@@ -1,0 +1,15 @@
+name: test
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { repository: nagata1634/koma, path: koma, persist-credentials: false }
+      - run: KOMA=koma node build.mjs --check && node test.js && node test-link.js
+      - run: python3 -I koma/tools/store-kit . --check
