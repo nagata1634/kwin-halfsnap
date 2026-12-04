@@ -495,6 +495,9 @@ function press(direction) {
     if (!state && near(box, win.frameGeometry)) {
         state = { path: [], free: win.maximizeMode ? null : copy(win.frameGeometry) };
     }
+    // すき間を埋めて画面いっぱいになった窓は、ふつうの全画面として割る。埋める前の半分（from）に戻すと、
+    // Meta+↑ で左右の半分になってしまった（2026-12-04 本人）
+    if (state && state.filled && near(box, win.frameGeometry)) state = { path: [], free: state.free };
     // 窓と窓のすき間に挟まっていれば、まずすき間を埋める（2026-12-02 本人）。
     // 押した向きに空きが無くても、同じ縦（横）の反対側にすき間があればそちらを埋める
     // 押した向きに別の窓があれば、まずその窓の手前で止める。次の一押しで端まで（2026-12-03 本人）

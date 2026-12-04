@@ -80,3 +80,5 @@ reset();restUntil=0;away=null;timers=[];W(0,0,1108,900);{const br=W(0,900,1108,9
 const hs=[];for(let i=0;i<4&&!br.minimized;i++){press('D');settle();hs.push(G(br)[3])}
 assert.ok(hs[1]<hs[0]&&hs[2]<hs[1],'縮み続ける '+hs);assert.equal(br.minimized,true,'最後は最小化 '+hs);assert.equal(G(br)[1]+G(br)[3],1800,'下の端は動かない')}
 console.log('縮める ↓ も合格');
+// すき間を埋めて画面いっぱいになった窓の ↑ は上半分（埋める前の左半分に戻さない。2026-12-04）
+reset();{const f=W(0,0,1108,1800);workspace.activeWindow=f;remember(f,{path:[],placed:{x:0,y:0,width:1108,height:1800},free:{x:50,y:50,width:500,height:500},filled:true,from:['L']});restUntil=0;away=null;press('U');settle();assert.equal(G(f)[2],1108);assert.ok(G(f)[3]<1800&&G(f)[1]===0,G(f));console.log('埋めて全画面 → ↑ は上半分 ok')}
