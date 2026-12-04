@@ -26,15 +26,24 @@ function fixedOf(spec, width, height) {
     return found && found.cols >= 2 && found.rows >= 1 && found.cols < 100 && found.rows < 100 ? found : null;
 }
 
-/** 1 マスの大きさと列・行の数。数が決めてあれば（fixed）それに従う。無ければ 112〜152 のうち余りが一番少ないもの（同じなら 128 に近い方）。狭すぎれば null */
+/** 偶数に切り下げる。駒は 1x1 以外すべて偶数の大きさなので、列・行を偶数にすると 2 マス単位で端まできっちり埋まる（2026-12-04 本人） */
+function even(n) {
+    return n - n % 2;
+}
+
+/**
+ * 1 マスの大きさと列・行の数。列・行は必ず偶数（決めた数が奇数でも偶数に切り下げて使う）。
+ * 数が決めてあれば（fixed）それに従う。無ければ 112〜152 のうち余りが一番少ないもの（同じなら 128 に近い方）。狭すぎれば null
+ */
 function grid(box, fixed) {
     var a = area(box), best = null;
-    var size = fixed ? Math.floor(Math.min(a.width / fixed.cols, a.height / fixed.rows)) : 0;
-    if (size >= 48) best = { cell: size, cols: fixed.cols, rows: fixed.rows };
+    var fc = fixed ? Math.max(2, even(fixed.cols)) : 0, fr = fixed ? Math.max(2, even(fixed.rows)) : 0;
+    var size = fixed ? Math.floor(Math.min(a.width / fc, a.height / fr)) : 0;
+    if (size >= 48) best = { cell: size, cols: fc, rows: fr };
     // 決めた数が無い（または狭すぎて 1 マスが 48 未満）ときだけ自動で選ぶ
     for (var c = 112; c <= 152 && !(size >= 48); c += 8) {
-        var cols = Math.floor(a.width / c), rows = Math.floor(a.height / c);
-        if (cols < 2 || rows < 1) continue;
+        var cols = even(Math.floor(a.width / c)), rows = even(Math.floor(a.height / c));
+        if (cols < 2 || rows < 2) continue;
         var score = 1 - cols * rows * c * c / (a.width * a.height) + Math.abs(c - 128) / 2000;
         if (!best || score < best.score - 1e-9) best = { score: score, cell: c, cols: cols, rows: rows };
     }
