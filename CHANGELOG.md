@@ -3,7 +3,7 @@
 Newest first. A release is made from the section of its version (`## 1.2`) — see [releasing](https://github.com/nagata1634/koma/blob/main/docs/RELEASING.md).
 新しい順。リリースは、その版の見出し（`## 1.2`）の下から作られます。
 
-## Unreleased
+## 1.2
 
 - Meta+Up on a window that had filled the whole screen (from a half, by filling the gap) now halves it to the top, instead of going back to the left or right half.
 - すき間を埋めて画面いっぱいになった窓で Meta+↑ を押すと、上半分になる（埋める前の左右の半分に戻っていた）。
